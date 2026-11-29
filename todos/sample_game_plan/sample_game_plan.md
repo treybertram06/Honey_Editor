@@ -87,10 +87,27 @@ Needs: a UI, mouse/cursor control, quit, and scene loading.
 - Full plan, invariants and steps: `phase_1_5_projects.md`.
 - Done when: `assets/` is gone from the engine repo, the editor opens Sandbox and FirstGame by path (and starts with no project), and `Honey_Runtime --project <path>` runs a project copied to another folder.
 
+### 1.6 Built-in primitives and material assets
+- Found while sourcing 1.4's assets: the editor can't build a room shell. There are no built-in meshes, `material_overrides` is never serialized, there's no material UI, and textures don't remember their file path. Done before 1.4's scene build, the same way 1.5 was; 2.5 and 3.5 reuse it.
+- Steps:
+  1. Extract the glTF loader's meshlet build helpers into a shared `MeshBuilder` (no behaviour change).
+  2. Procedural primitives (cube, plane, sphere, cylinder) via `PrimitiveMeshes` + `MeshRendererComponent::primitive`.
+  3. `.hnmat` YAML material assets + `MaterialLibrary` cache (texture slots, one material-level UV tiling/offset/rotation).
+  4. Serialize `MaterialOverrides` in scenes.
+  5. Editor: a hierarchy "3D Object" menu, a primitive and material-override inspector, `MaterialEditorPanel`, and content-browser Create/Open Material.
+  6. Path tracer honours UV transforms.
+- Full plan, invariants and steps: `phase_1_6_primitives_materials.md`.
+- Done when: starting from an empty scene, a textured, correctly tiled stone wall is built entirely in the editor, survives save/reload and project reopen, and looks the same in `Honey_Runtime` and the path tracer.
+
 ### 1.4 Menu scene
+- **Depends on 1.6** for the room shell (walls, floor, ceiling and door as primitives with `.hnmat` materials). Asset sourcing (step 1) and scripts (step 3) can proceed in parallel.
 - FirstGame `scenes/menu.hns`: background (camera + simple 3D backdrop or skybox), `Scripts/MenuController.cs` (Play → `Scene.Load("scenes/lobby.hns")`, Quit → `Application.Quit()`).
 - Manifest start scene = menu.
 - Done when: launching the player lands on the menu; Play loads the (placeholder) lobby; Quit exits.
+- **Creative direction (decided 2026-11-28): "The Keeper's Study".** Moody interior: a stone-and-timber study at night, a lantern on a table as the only warm key light (shadowed point light plus emissive glass for bloom), a faint cool fill, and a door at the back half in shadow that hints at the lobby. The camera slowly breathes and drifts (offsets from `Time.Elapsed`, no accumulation). UI: an OFL serif title on the dark left third, **Begin** / **Quit** in parchment text with an amber hover accent, no panel chrome. The warm-amber vs cool-blue palette carries into the lobby and arena.
+- Assets are CC0 only (Poly Haven, Kenney, ambientCG; fonts OFL), each listed in `Assets/CREDITS.md` for export. Scope is Play / Quit plus the animated background; no settings or credits screens.
+- Steps: (1) source assets, (2) build `menu.hns` with look settings in the `.honeyproj` `Settings:`, (3) `MenuController.cs` + `CameraDrift.cs`, (4) *optional* `PointLight` intensity/color C# binding (4-place table append) for `LanternFlicker.cs`, reused by the lobby and arena, (5) placeholder `lobby.hns` with Esc → menu; delete `main.hns`; manifest start scene = menu.
+- Extra checks: run the menu ↔ lobby round trip about 20× (the 1.1 ping-pong leak check), and run the player from a copied FirstGame folder.
 
 ## Phase 2 — Scene 2: Lobby
 
@@ -165,7 +182,7 @@ Do this last: the sample game defines what must ship.
 - Done when: the exported folder runs on a machine without the .NET SDK.
 
 ### 4.4 Package target / Export button
-- CMake `install`/`package` target and/or an editor "Export Game" menu action that produces `<Out>/{Honey_Runtime, engine_content/, managed/ (HoneyEngine.dll + the project's Release UserScripts.dll), runtime/, game/<Name>.honeyproj + game/Assets/ (only referenced assets)}`, the shipped layout `AssetPaths` already resolves. Use the project's scene list plus a dependency walk over scene/prefab references (reuse the serializer's missing-asset reporting from the recent notification work).
+- CMake `install`/`package` target and/or an editor "Export Game" menu action that produces `<Out>/{Honey_Runtime, engine_content/, managed/ (HoneyEngine.dll + the project's Release UserScripts.dll), runtime/, game/<Name>.honeyproj + game/Assets/ (only referenced assets)}`, the shipped layout `AssetPaths` already resolves. Use the project's scene list plus a dependency walk over scene/prefab references (reuse the serializer's missing-asset reporting from the recent notification work). The walk must follow `.hns`/`.hnp` → `.hnmat` → textures (Phase 1.6 material assets).
 - Done when: the exported folder runs the full sample game on Linux, then Windows. macOS is not an export target for this plan: Lite never ships, and macOS export only becomes relevant once it supports the Full tier and there's a real need, well after a game has shipped.
 
 ### 4.5 Retrospective
@@ -183,4 +200,5 @@ Do this last: the sample game defines what must ship.
 - **`Honey_Runtime` on a Lite-only device:** refuses to start with a clear error and a non-zero exit code.
 - **macOS as an export target:** not for now. Revisit only after a game has shipped and macOS support is a real need (which would also require the Full tier on macOS).
 - **Executable name:** `Honey_Runtime` (this doc originally said `Honey_Player`).
+- **Primitives and materials (2026-11-28):** primitives and `.hnmat` material assets are built into the engine and editor (Phase 1.6), rather than modelling every room shell in Blender. Primitives are generated in code, not shipped as `engine_content` meshes.
 - **Project organization (2026-11-17):** three tiers — engine content / editor resources / project. Projects are portable folders anywhere on disk, opened by path; the model/HDRI corpus moves to a `Sandbox` project outside the engine repo; hardware settings stay per user, look-and-feel settings are per project. Done as Phase 1.5, before the menu scene and Phase 2.

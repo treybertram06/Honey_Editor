@@ -6,7 +6,7 @@ Renderer:
   DepthWrite: true
   FaceCulling: true
   Blending: true
-  VSync: false
+  VSync: true
   ShowPhysicsDebugDraw: false
   ParallelMeshSubmission: false
   RendererType: Deferred
@@ -14,14 +14,13 @@ Renderer:
   TextureFilter: Anisotropic
   CullMode: None
   EditorCameraExposure: 1
-Physics:
-  {}
+Physics: {}
 Window:
   Title: Honey Engine
   Width: 1728
   Height: 967
   PosX: 619
   PosY: 123
-  Fullscreen: false
+  Fullscreen: true
 Editor:
   GizmoIconSize: 48
