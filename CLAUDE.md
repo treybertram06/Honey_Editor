@@ -115,6 +115,8 @@ Use the engine macros: `HN_INFO(...)`, `HN_WARN(...)`, `HN_ERROR(...)`, `HN_TRAC
 
 Standing rules that hold across **all** work, not just one feature. If a plan or change would violate one, **stop and flag it** — don't quietly work around it or find a place to park the offending code. This list is meant to grow — add an invariant here the moment a cross-cutting rule causes (or nearly causes) a mistake.
 
+**Feature work under `todos/` follows the chunked workflow** (`todos/WORKFLOW.md`, procedure in the `feature-workflow` skill).
+
 Feature-specific invariants are the durable, project-wide list's counterpart at the plan level: **every large, multi-step plan doc under `todos/` opens with an `## Invariants (hold across every step)` block** stating the cross-cutting rules for that feature, and any sub-plan restates the inherited invariants it must not break. (Sub-plans that drift from a buried invariant are the exact failure this guards against.)
 
 - **Three content tiers, one dependency direction.** Engine content (`engine_content/`) is needed by editor, player and every project; editor resources (`resources/`) are editor-only and never ship; project assets belong to one game. A project may reference engine content (`engine:`); **engine content and engine code never reference a project, and nothing but the editor references editor resources.** *Fitness check:* delete the file and see what breaks — the editor can't start → engine content; only one game breaks → project.
@@ -158,7 +160,7 @@ Derived from the existing engine + editor source. **Read a neighboring file befo
 **Formatting** is pinned by `.clang-format` (4-space indent, attached braces, left-aligned pointers, no include sorting). Don't hand-format against it; run `clang-format` or let CLion apply it.
 
 **Naming**
-- Types (classes, structs, enums): `PascalCase` — `TransformComponent`, `EditorLayer`, `Renderer`
+- Types (classes, structs, enums) and namespaces: `PascalCase` — `TransformComponent`, `EditorLayer`, `Honey::Math`
 - Functions and variables: `snake_case` — `get_transform()`, `on_update()`, `view_projection_matrix`
 - `enum class` values: lowercase `snake_case` — `RendererAPI::API::vulkan`, `SceneState::edit`
 - Member prefixes: `m_` instance members, `s_` statics, `g_` globals — `m_window`, `s_instance`, `g_assets_dir`
@@ -171,6 +173,7 @@ Derived from the existing engine + editor source. **Read a neighboring file befo
 - Headers: `#pragma once` (no include guards). `.cpp` files include `hnpch.h` first
 - Everything engine-side lives in `namespace Honey { ... }`
 - ECS components are plain structs with a defaulted default ctor, a defaulted copy ctor, then converting ctors (see `components.h`)
+- **No free-floating helpers.** General-purpose helpers live in `Honey/utils/` in a PascalCase utility namespace per topic (`StringUtils`, `EnumUtils`, `Yaml`, ...): check there before writing one, and add to it rather than writing a file-local copy. Helpers that belong to a type are its members (`AssetMeta::read`), or sit in a `<Type>Utils` namespace beside an `enum class`.
 
 If you catch yourself inventing a pattern not covered here, stop and read an existing file in the same subsystem first.
 

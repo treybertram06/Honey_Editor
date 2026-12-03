@@ -2,6 +2,9 @@ Organized by impact (how much difference it makes) × effort (how much work it i
 quadrant, roughly highest-value first.
 
 ## Not yet prioritized
+- **Scene/prefab saves aren't atomic.** `SceneSerializer` writes `.hns`/`.hnp` with a plain `ofstream` (`scene_serializer.cpp:506`, `:528`); a crash mid-save truncates the file. Use `Yaml::write_file_atomic` (temp + rename), as settings and `.meta` files do.
+- **Consolidate duplicated helpers into `Honey/utils/`.** `frame_graph_loader.cpp` has its own `iequals`/`to_lower_copy` (→ `StringUtils`); four whole-file readers (`shader_cache.cpp`, `shader_compiler.h`, `slug_font.cpp`, `opengl_shader.h`) and `VulkanPipelineCacheBlob::write_file_atomic` (→ a new `FileUtils`); `game_manifest.cpp` loads YAML by hand (→ `Yaml::read_file`).
+- **Content browser Delete should use the OS trash** instead of deleting permanently (asset system A1.4 ships permanent delete + confirm). Needs a per-platform helper: freedesktop Trash spec on Linux, `IFileOperation` / `SHFileOperation` with `FOF_ALLOWUNDO` on Windows, `NSFileManager trashItemAtURL` on macOS. Not urgent.
 - **Have no-longer-used GPU profiler entries be removed from the editor panel.** When the path-tracer is active, its GPU profiling entries (TLAS build, WF: ..., etc.) populate the performance panel and are not removed when the path-tracer is shut down.
 - **Make shader compilation errors not cause a crash** Kinda done? I'd like to extend this to using cached shaders/pipelines when shader compilation fails on startup
 - **Update components to follow new pattern established by SkyboxComponent** No more plain structs with fully public data
