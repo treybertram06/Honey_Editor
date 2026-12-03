@@ -68,28 +68,10 @@ identity exist and survive renames.
 
 ## Chunks
 
-### A1.1 — Identity types and `.meta` I/O 🔨
-Driver: claude
-**Goal:** the value types and the on-disk `.meta` format, with no callers yet.
-**Touches:** new `Honey/engine/src/Honey/asset/{asset_handle.h, asset_type.h/.cpp, asset_meta.h/.cpp}`,
-`Honey/engine/CMakeLists.txt`. (Prerequisite commit: `utils/{string_utils.h, enum_utils.h, yaml_utils.h/.cpp}`.)
-**Shape (as written):**
-- `AssetHandle` (header-only): wraps a `uint64_t`, null = 0, `generate()` (via `UUID`, never 0), `is_valid()`,
-  `==`, `std::hash`, `to_string()` (16 lowercase hex digits) / `from_string()` (1–16 hex digits, rejects 0).
-- `AssetType` with its `EnumNames<AssetType>` table in the header (so `EnumUtils::to_string/from_string` and
-  YAML work directly), and `AssetTypeUtils::from_extension` (one table, case-insensitive, unknown → `none`).
-  `.hnmat` is in the table already.
-- `AssetMeta { handle, type, format_version, YAML::Node yaml }` with `AssetMeta::path_for(asset)`,
-  `AssetMeta::read(meta_path) -> MetaReadResult { status: ok | missing | unreadable, meta, error }`, and
-  `meta.write(meta_path) -> bool`. `write` clones `yaml` and writes the three known keys over it (unknown keys
-  survive, order kept). `unreadable` = parse error, no/invalid/zero `Guid`, non-numeric or **newer**
-  `FormatVersion`; A1.2 must not overwrite those. Unknown `Type` reads as `none`. `read` doesn't log.
-**Verified so far:** standalone round-trip test (30 checks: hex edge cases, extension table, fresh write,
-unknown-key preservation, caller's node untouched, 8 unreadable cases incl. a merge-conflict file) passes;
-all four `.cpp` files pass `-fsyntax-only` with the real build flags + PCH. Test lives in the scratchpad, not the repo.
-**Done when:** the user's CLion build of `Honey_Editor` succeeds and the editor starts/opens a project
-unchanged (nothing calls the new code; `settings.cpp` refactor is the only behavioural surface: settings
-still load and save; scene load still parses vec2/3/4 through `Yaml::read_float`). A1.2 exercises the rest.
+### A1.1 — Identity types and `.meta` I/O ✅ implemented, hand-tested (Honey 1a18031 utils + 7d11e3e asset)
+Implemented: `asset/asset_handle.h` (`AssetHandle`: 64-bit, null = 0, 16-hex-digit strings, `std::hash`), `asset/asset_type.{h,cpp}` (`AssetType` + `EnumNames` table, `AssetTypeUtils::from_extension`), `asset/asset_meta.{h,cpp}` (`AssetMeta::path_for/read/write`, `MetaReadResult` ok / missing / unreadable, unknown keys preserved, atomic write). Prerequisite commit moved `settings.cpp`'s helpers into `utils/` (`StringUtils`, `EnumUtils`, `Yaml`, incl. `Yaml::read_float`).
+Deviations: the utils refactor wasn't in the original brief (decided mid-chunk, see Decisions); `uuid.h` needs `<functional>` included before it.
+Deferred: nothing calls the new code until A1.2. Other duplicated helpers and atomic scene/prefab saves went to `short_todos.md` (see Found along the way). The round-trip test stayed in the scratchpad, pending the testing-method discussion.
 
 ### A1.2 — Registry scan and project lifecycle ⬜
 Driver (suggested): you
