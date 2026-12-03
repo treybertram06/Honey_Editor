@@ -5,6 +5,7 @@
 #include "Honey/core/project_template.h"
 #include "Honey/core/asset_paths.h"
 #include "Honey/asset/asset_registry.h"
+#include "Honey/core/task_system.h"
 
 #include <glm/glm/gtc/type_ptr.hpp>
 #include "hnpch.h"
@@ -131,14 +132,11 @@ namespace Honey {
 
         // Scripts: point the script engine at this project and rebuild if its dll is missing/stale
         // (older than its sources or than HoneyEngine.dll, which is what causes MissingMethodException).
+        // The build runs in the background: the start scene below opens against the old dll (or none) and
+        // the scripts are reloaded when it finishes.
         CSharpScriptEngine::on_project_changed();
-        if (CSharpScriptEngine::scripts_are_stale()) {
-            m_notification_center.push_toast(UI::ToastType::Info, "Building scripts", "Compiling " + m_project_name + " scripts...");
-            if (CSharpScriptEngine::build_and_reload())
-                m_notification_center.push_toast(UI::ToastType::Success, "C# Scripts Built", "Scripts compiled and loaded.");
-            else
-                m_notification_center.push_toast(UI::ToastType::Error, "C# Build Failed", "dotnet build failed. See console for details.", 8.0f);
-        }
+        if (CSharpScriptEngine::scripts_are_stale())
+            build_scripts_async();
 
         new_scene();
         if (manifest && !manifest->start_scene.empty()) {
@@ -182,6 +180,15 @@ namespace Honey {
     // Project switches replace the scene, so unsaved edits get a confirmation. The action itself runs at
     // the top of the next on_update (not mid-ImGui-frame) so no panel sees half-switched state.
     void EditorLayer::request_project_switch(std::function<void()> action) {
+        // A guarded job (a script build) belongs to the current project; it must finish first.
+        if (refuse_while_guarded("Switching projects"))
+            return;
+        // The confirm dialog below can stay open while a job starts, so check again when the switch runs.
+        action = [this, action = std::move(action)]() {
+            if (!refuse_while_guarded("Switching projects"))
+                action();
+        };
+
         const bool scene_dirty    = has_scene_changed();
         const bool settings_dirty = AssetPaths::has_project() && Settings::project_dirty();
         if (scene_dirty || settings_dirty) {
@@ -199,6 +206,49 @@ namespace Honey {
         } else {
             m_deferred_action = std::move(action);
         }
+    }
+
+    void EditorLayer::run_guarded_job(std::string label, std::function<void()> work, std::function<void()> on_done) {
+        m_guarded_jobs.push_back(label);
+        TaskSystem::run_background(std::move(work), [this, label = std::move(label), on_done = std::move(on_done)]() {
+            // Lift the guard first, so on_done may start another guarded job.
+            if (auto it = std::ranges::find(m_guarded_jobs, label); it != m_guarded_jobs.end())
+                m_guarded_jobs.erase(it);
+            if (on_done)
+                on_done();
+        });
+    }
+
+    bool EditorLayer::refuse_while_guarded(const std::string& action) {
+        if (!is_guarded_job_running())
+            return false;
+        m_notification_center.push_toast(UI::ToastType::Warning, action + " is unavailable",
+                                         "Wait for: " + guarded_job_label());
+        return true;
+    }
+
+    void EditorLayer::build_scripts_async() {
+        if (refuse_while_guarded("Building scripts"))
+            return;
+
+        // Read on the main thread; the job gets copies.
+        const std::filesystem::path scripts_dir = AssetPaths::scripts_dir();
+        const std::filesystem::path engine_dll  = AssetPaths::engine_assembly_path();
+        // Written by the job, read by on_done; on_done runs only after the job has finished.
+        Ref<bool> ok = CreateRef<bool>(false);
+
+        m_notification_center.push_toast(UI::ToastType::Info, "Building scripts", "Compiling " + m_project_name + " scripts...");
+        run_guarded_job("Building scripts",
+            [scripts_dir, engine_dll, ok]() { *ok = CSharpScriptEngine::build_scripts(scripts_dir, engine_dll); },
+            [this, ok]() {
+                if (!*ok) {
+                    m_notification_center.push_toast(UI::ToastType::Error, "C# Build Failed",
+                                                     "dotnet build failed. See console for details.", 8.0f);
+                    return;
+                }
+                CSharpScriptEngine::reload_scripts();
+                m_notification_center.push_toast(UI::ToastType::Success, "C# Scripts Built", "Scripts compiled and reloaded.");
+            });
     }
 
     void EditorLayer::draw_welcome_window() {
@@ -546,15 +596,21 @@ namespace Honey {
         ImGui::SetCursorPosX((ImGui::GetWindowContentRegionMax().x * 0.5f) - (size * 1.5f));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0, 0));
 
+        // Starting play/simulate waits for guarded jobs (a script build would reload under it); stopping never does.
+        const bool start_blocked = m_scene_state == SceneState::edit && is_guarded_job_running();
+        const std::string waiting = start_blocked ? " (waiting for: " + guarded_job_label() + ")" : std::string();
+
         // Play / Stop (needs a project: scripts, assets and the start scene all come from it)
         ImGui::BeginDisabled(!has_project());
+        ImGui::BeginDisabled(start_blocked);
         if (UI::ImageButton("play_stop_button", play_stop_icon->get_imgui_texture_id(), ImVec2(size, size))) {
             if (m_scene_state == SceneState::edit)
                 on_scene_play();
             else
                 on_scene_stop();
         }
-        ImGui::SetItemTooltip(m_scene_state == SceneState::edit ? "Play" : "Stop");
+        ImGui::EndDisabled();
+        ImGui::SetItemTooltip("%s", m_scene_state == SceneState::edit ? ("Play" + waiting).c_str() : "Stop");
 
         // Pause / Resume
         ImGui::SameLine();
@@ -566,13 +622,15 @@ namespace Honey {
 
         // Simulate
         ImGui::SameLine();
+        ImGui::BeginDisabled(start_blocked);
         if (UI::ImageButton("simulate_button", m_icon_simulate->get_imgui_texture_id(), ImVec2(size, size))) {
             if (m_scene_state == SceneState::edit)
                 on_scene_simulate();
             else if (m_scene_state == SceneState::simulate)
                 on_scene_stop();
         }
-        ImGui::SetItemTooltip(m_scene_state == SceneState::simulate ? "Stop Simulation" : "Simulate");
+        ImGui::EndDisabled();
+        ImGui::SetItemTooltip("%s", m_scene_state == SceneState::simulate ? "Stop Simulation" : ("Simulate" + waiting).c_str());
         ImGui::EndDisabled();
 
         ImGui::PopStyleVar(3);
@@ -724,13 +782,8 @@ namespace Honey {
 
                 ImGui::Separator();
 
-                if (ImGui::MenuItem("Build & Reload C# Scripts", "Ctrl+Shift+B")) {
-                    bool ok = CSharpScriptEngine::build_and_reload();
-                    if (ok)
-                        m_notification_center.push_toast(UI::ToastType::Success, "C# Scripts Built", "Scripts compiled and reloaded.");
-                    else
-                        m_notification_center.push_toast(UI::ToastType::Error, "C# Build Failed", "dotnet build failed. See console for details.");
-                }
+                if (ImGui::MenuItem("Build & Reload C# Scripts", "Ctrl+Shift+B", false, !is_guarded_job_running()))
+                    build_scripts_async();
 
                 ImGui::EndMenu();
             }
@@ -799,11 +852,7 @@ namespace Honey {
 
         case KeyCode::B:
             if (control && shift) {
-                bool ok = CSharpScriptEngine::build_and_reload();
-                if (ok)
-                    m_notification_center.push_toast(UI::ToastType::Success, "C# Scripts Built", "Scripts compiled and reloaded.");
-                else
-                    m_notification_center.push_toast(UI::ToastType::Error, "C# Build Failed", "dotnet build failed. See console for details.");
+                build_scripts_async();
                 handled = true;
             }
             break;
@@ -1179,7 +1228,7 @@ namespace Honey {
     }
 
     void EditorLayer::on_scene_play() {
-        if (!has_project()) return;
+        if (!has_project() || refuse_while_guarded("Play")) return;
         m_scene_state = SceneState::play;
         SceneManager::clear_pending();
 
@@ -1190,7 +1239,7 @@ namespace Honey {
     }
 
     void EditorLayer::on_scene_simulate() {
-        if (!has_project()) return;
+        if (!has_project() || refuse_while_guarded("Simulate")) return;
         m_scene_state = SceneState::simulate;
         SceneManager::clear_pending();
 

@@ -56,6 +56,17 @@ namespace Honey {
         void draw_new_project_popup();
         bool has_project() const { return AssetPaths::has_project(); }
 
+        // --- Guarded jobs ---
+        // Background work that some editor features have to wait for (Play, project switches, another
+        // script build). The editor keeps running: `work` runs on TaskSystem's background thread and
+        // `on_done` on the main thread afterwards. A feature that must wait checks is_guarded_job_running();
+        // give it a narrower check only once something actually needs one.
+        void run_guarded_job(std::string label, std::function<void()> work, std::function<void()> on_done);
+        bool is_guarded_job_running() const { return !m_guarded_jobs.empty(); }
+        std::string guarded_job_label() const { return m_guarded_jobs.empty() ? std::string() : m_guarded_jobs.front(); }
+        bool refuse_while_guarded(const std::string& action);   // true (and a toast) if a guarded job is running
+        void build_scripts_async();                              // dotnet build as a guarded job, then reload
+
         void new_scene();
         void open_scene();
         void open_scene(const std::filesystem::path& path);
@@ -107,6 +118,7 @@ namespace Honey {
         std::string m_new_project_error;
 
         std::function<void()> m_deferred_action;   // run at the top of the next on_update, before any rendering
+        std::vector<std::string> m_guarded_jobs;   // labels of guarded jobs in flight, oldest first; main thread only
 
         std::string m_project_name;   // from the .honeyproj; empty when no project is open
 
