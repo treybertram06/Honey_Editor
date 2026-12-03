@@ -2,6 +2,7 @@
 #include "content_browser_panel.h"
 #include "../editor_paths.h"
 #include "Honey/core/asset_paths.h"
+#include "Honey/asset/asset_meta.h"
 
 #include <imgui.h>
 #include <filesystem>
@@ -46,6 +47,8 @@ namespace Honey {
 
     static bool directory_contains(const std::filesystem::path& dir, const std::string& raw_filter) {
         for (auto& entry : std::filesystem::recursive_directory_iterator(dir)) {
+            if (AssetMeta::is_meta_path(entry.path()))
+                continue;
             std::string name = entry.path().filename().string();
             std::transform(name.begin(), name.end(), name.begin(), ::tolower);
             if (matches_filter(name, raw_filter))
@@ -175,6 +178,9 @@ namespace Honey {
 
             // Skip hidden files if option is off
             if (!m_show_hidden && !filename_string.empty() && filename_string[0] == '.')
+                continue;
+            // .meta sidecars are never shown: they travel with their asset (AssetRegistry)
+            if (AssetMeta::is_meta_path(path))
                 continue;
 
             // --- Filter by search query ---

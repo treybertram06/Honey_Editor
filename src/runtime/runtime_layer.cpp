@@ -2,6 +2,7 @@
 #include "runtime_layer.h"
 
 #include "Honey/core/asset_paths.h"
+#include "Honey/asset/asset_registry.h"
 #include "Honey/core/game_manifest.h"
 #include "Honey/scene/cloth_system.h"
 #include "Honey/scene/scene_manager.h"
@@ -45,6 +46,9 @@ namespace Honey {
             Application::quit(11);
             return;
         }
+        // Read-only: the player never writes project data (a shipped game folder may not be writable).
+        AssetRegistry::rebuild(AssetPaths::asset_root(), AssetRegistry::ScanMode::read_only);
+
         const auto entry_path = AssetPaths::resolve(manifest->start_scene);
         m_active_scene = open_scene(entry_path);
         if (!m_active_scene) {
@@ -69,6 +73,7 @@ namespace Honey {
 
         m_scene_viewport_renderer.shutdown();
         m_active_scene = nullptr;
+        AssetRegistry::clear();
         HN_INFO("RuntimeLayer detached");
     }
 

@@ -65,6 +65,18 @@ identity exist and survive renames.
   (`AssetMeta::read/write/path_for`) or in `AssetTypeUtils`. Namespaces are PascalCase. Rule added to CLAUDE.md.
   Committed separately, before A1.1.
 - 2026-12-02: `.meta` YAML uses the plan's spelling: `Guid` as 16 hex digits, lowercase `Type` names.
+- 2026-12-03: A1.2 driver is `claude`.
+- 2026-12-03: `AssetRegistry` is a static class (matches `AssetPaths`). Lookups return **copies** taken under the
+  shared lock (a `const path&` would dangle across a rebuild). Path keys are `lexically_normal().generic_string()`.
+  `rebuild` scans into local maps without the lock and swaps them in under the exclusive lock, so readers never
+  wait on disk I/O.
+- 2026-12-03: The runtime scans **read-only** (`ScanMode::read_only`): a missing meta is a warning and the asset is
+  unregistered. Only the editor authors project data, and a shipped game folder may be read-only.
+- 2026-12-03: Until A1.3, a duplicate handle → first in sorted path order wins, warn naming both, the second stays
+  unregistered. A1.3 replaces this with the mtime rule.
+- 2026-12-03: `load_project`'s failed-restore branch calls `EditorLayer::close_project()` instead of closing
+  `AssetPaths`/`GameManifest` by hand, so every "no project" state goes through one path (and clears the registry).
+- 2026-12-03: The scan skips dot-files and dot-folders (matches the browser's hidden rule; keeps `.git` etc. out).
 
 ## Chunks
 
@@ -73,8 +85,8 @@ Implemented: `asset/asset_handle.h` (`AssetHandle`: 64-bit, null = 0, 16-hex-dig
 Deviations: the utils refactor wasn't in the original brief (decided mid-chunk, see Decisions); `uuid.h` needs `<functional>` included before it.
 Deferred: nothing calls the new code until A1.2. Other duplicated helpers and atomic scene/prefab saves went to `short_todos.md` (see Found along the way). The round-trip test stayed in the scratchpad, pending the testing-method discussion.
 
-### A1.2 — Registry scan and project lifecycle ⬜
-Driver (suggested): you
+### A1.2 — Registry scan and project lifecycle 🔨
+Driver: claude
 **Goal:** opening a project gives every asset in `Assets/` a handle; closing empties the registry.
 **Touches:** new `asset/asset_registry.{h,cpp}`; `src/editor_layer.cpp` (`enter_project`, `close_project`);
 `src/runtime/runtime_layer.cpp` (`on_attach`/`on_detach`); `src/panels/content_browser_panel.cpp` (hide `.meta`).
@@ -148,3 +160,6 @@ CLAUDE.md mentions `.meta` sidecars in the project layout line.
 - **Scene/prefab saves aren't atomic** (`scene_serializer.cpp:506`, `:528` use a plain `ofstream`): a crash
   mid-save can truncate a `.hns`/`.hnp`. → `short_todos.md`; fix with `Yaml::write_file_atomic` (or `FileUtils`).
 - `CONTENT_BROWSER_ITEM` payload is a path; switching consumers to handles belongs to A5/A7, not A1.
+- `AssetRegistry` path keys are case-sensitive (`generic_string()`). On Windows/macOS `Box.gltf` and `box.gltf` are
+  the same file but different keys, so `get_handle` misses on a case-mismatched lookup. → A5/A7, when consumers
+  start looking up by path (fold case on case-insensitive platforms or canonicalise through the filesystem).

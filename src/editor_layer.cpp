@@ -4,6 +4,7 @@
 #include "Honey/core/game_manifest.h"
 #include "Honey/core/project_template.h"
 #include "Honey/core/asset_paths.h"
+#include "Honey/asset/asset_registry.h"
 
 #include <glm/glm/gtc/type_ptr.hpp>
 #include "hnpch.h"
@@ -102,10 +103,10 @@ namespace Honey {
             std::string ignored;
             if (!previous.empty() && AssetPaths::open_project(previous, ignored) &&
                 GameManifest::load(AssetPaths::manifest_path())) {
-                // Previous project (and its settings) restored
+                // Previous project (and its settings) restored. enter_project isn't re-run, so the asset
+                // registry still holds the previous project's scan, which is what we want.
             } else {
-                GameManifest::unload();
-                AssetPaths::close_project();
+                close_project();
             }
             return false;
         }
@@ -124,6 +125,9 @@ namespace Honey {
         m_project_name = manifest ? manifest->name : std::string();
         if (m_project_name.empty())
             m_project_name = AssetPaths::project_root().filename().string();
+
+        // Before scripts and the start scene, so anything they load can already be looked up by handle.
+        AssetRegistry::rebuild(AssetPaths::asset_root(), AssetRegistry::ScanMode::create_missing);
 
         // Scripts: point the script engine at this project and rebuild if its dll is missing/stale
         // (older than its sources or than HoneyEngine.dll, which is what causes MissingMethodException).
@@ -155,6 +159,7 @@ namespace Honey {
             on_scene_stop();
         m_pending_gltf_loads.clear();
         m_scene_hierarchy_panel.set_selected_entity({});
+        AssetRegistry::clear();
         GameManifest::unload();
         AssetPaths::close_project();
         CSharpScriptEngine::on_project_changed();
