@@ -73,10 +73,18 @@ identity exist and survive renames.
 - 2026-12-03: The runtime scans **read-only** (`ScanMode::read_only`): a missing meta is a warning and the asset is
   unregistered. Only the editor authors project data, and a shipped game folder may be read-only.
 - 2026-12-03: Until A1.3, a duplicate handle → first in sorted path order wins, warn naming both, the second stays
-  unregistered. A1.3 replaces this with the mtime rule.
+  unregistered. ~~A1.3 replaces this with the mtime rule.~~ Superseded by A1.3 (mtime rule, both modes).
 - 2026-12-03: `load_project`'s failed-restore branch calls `EditorLayer::close_project()` instead of closing
   `AssetPaths`/`GameManifest` by hand, so every "no project" state goes through one path (and clears the registry).
 - 2026-12-03: The scan skips dot-files and dot-folders (matches the browser's hidden rule; keeps `.git` etc. out).
+- 2026-12-03: A1.3 splits `rebuild` into two passes (read every meta into candidates without writing anything, then
+  resolve + write). A one-pass scan can't apply the mtime rule: the copy may come first in sorted order and already be
+  registered, and new handles can't be checked against files not yet scanned. Missing-meta handles are also generated
+  in pass 2, unique against every handle in the project.
+- 2026-12-03: `read_only` uses the same keeper rule (one function, so editor and runtime agree); the loser is warned
+  about and left unregistered (still a problem).
+- 2026-12-03: New `ScanResult::handles_reassigned`, shown in the summary line. A reassigned duplicate isn't a problem.
+- 2026-12-03: A1.3 driver is `you`.
 
 ## Chunks
 
@@ -85,40 +93,15 @@ Implemented: `asset/asset_handle.h` (`AssetHandle`: 64-bit, null = 0, 16-hex-dig
 Deviations: the utils refactor wasn't in the original brief (decided mid-chunk, see Decisions); `uuid.h` needs `<functional>` included before it.
 Deferred: nothing calls the new code until A1.2. Other duplicated helpers and atomic scene/prefab saves went to `short_todos.md` (see Found along the way). The round-trip test stayed in the scratchpad, pending the testing-method discussion.
 
-### A1.2 — Registry scan and project lifecycle 🔨
-Driver: claude
-**Goal:** opening a project gives every asset in `Assets/` a handle; closing empties the registry.
-**Touches:** new `asset/asset_registry.{h,cpp}`; `src/editor_layer.cpp` (`enter_project`, `close_project`);
-`src/runtime/runtime_layer.cpp` (`on_attach`/`on_detach`); `src/panels/content_browser_panel.cpp` (hide `.meta`).
-**Shape:**
-- Static or singleton `AssetRegistry` (match `AssetPaths`' style): `rebuild(assets_root)`, `clear()`,
-  `get_path(handle)`, `get_handle(path)`, `get_type(handle)`, `contains(handle)`, `count()`.
-- `rebuild`: clear, then walk `Assets/` recursively. For each file with `AssetTypeUtils::from_extension != none`:
-  `AssetMeta::read`; `missing` → write a new one, `unreadable` → warn with `error`, leave the file alone. Log one summary line (`N assets, M metas created, K problems`).
-- Maps guarded by a `std::shared_mutex`: lookups take a shared lock, `rebuild`/`clear` take it exclusively.
-  Mutations are main-thread only; say so in the header.
-- Content browser: hide `*.meta` always (not tied to `m_show_hidden`).
-**Edge cases (decided):**
-1. Corrupt/unparseable `.meta`: warn and **don't overwrite it** (it may be a merge conflict; overwriting loses
-   the identity scenes reference). The asset is unregistered until fixed.
-2. Orphan `.meta` (its file is gone): warn only; Asset Health (A8) offers cleanup.
-3. Meta type disagrees with the extension: warn, trust the extension, rewrite the type field (preserving other keys).
-4. Scanning happens in `enter_project`, which covers the failed-open-then-restore path; rebuild must be idempotent.
-**Done when:** opening FirstGame creates metas (`git -C ~/Desktop/FirstGame status` shows them, one per
-asset, none for folders); reopening creates 0; the content browser shows no `.meta`; closing the project
-logs an empty registry; the editor still starts with no project; `Honey_Runtime --project ~/Desktop/FirstGame`
-logs the same asset count. Then Sandbox (after backup).
+### A1.2 — Registry scan and project lifecycle ✅ implemented, hand-tested (Honey 8ada046, outer e78e10d)
+Implemented: `asset/asset_registry.{h,cpp}`: a static `AssetRegistry` with `rebuild(root, ScanMode)`, `clear`, `get_path/get_handle/get_type/contains/count`. It scans into local maps and swaps them in under a `shared_mutex`, lookups return copies, and it logs a single summary line. `AssetMeta::is_meta_path` was added. `EditorLayer::enter_project` rebuilds (`create_missing`) before scripts load, and `close_project` clears. `RuntimeLayer` rebuilds (`read_only`) on attach and clears on detach. The content browser hides `.meta` everywhere, including the folder-search match.
+Deviations: a `ScanMode` (the runtime never writes metas); dot-files and dot-folders are skipped; stray metas (beside a non-addressable file) get their own warning; `load_project`'s failed-restore branch now goes through `close_project()`. All of these are listed in Decisions.
+Deferred: duplicate handles use a first-in-sorted-order stopgap (`TODO(A1.3)` in `rebuild`) → A1.3. Case-sensitive path keys → A5/A7. Changes made outside the editor need a reopen → A8.
 
-### A1.3 — Duplicate-handle repair ⬜
-Driver (suggested): you
-**Goal:** a file+meta copied outside the editor doesn't silently share a handle with its original.
-**Touches:** `asset/asset_registry.cpp`.
-**Shape:** during `rebuild`, a handle already in the map → pick a loser, give it a fresh handle, rewrite its
-meta, warn with both paths.
-**Rule (decided):** the copy is the one whose **`.meta` mtime** is newer (file-manager copies often preserve
-the asset's own mtime); tie → later in sorted path order. The warning names both files.
-**Done when:** copy `Box.gltf` + `Box.gltf.meta` to a new name in a file manager, reopen: one warning, the
-copy gets a new handle, the original keeps its own, and a second reopen is silent.
+### A1.3 — Duplicate-handle repair ✅ implemented, hand-tested (commit pending)
+Implemented: `AssetRegistry::rebuild` (`asset_registry.cpp`) now runs in two passes. Pass 1 reads every meta into a `ScanCandidate` list without writing anything. Pass 2 groups the candidates by handle, keeps the oldest `.meta` mtime (tie: earlier path), gives each copy a handle that isn't in use (`create_missing`) or leaves it unregistered (`read_only`), then writes each changed meta once and fills the maps. New `ScanResult::handles_reassigned` in the summary line. Handles for missing metas are also unique project-wide now. Hand-tested on FirstGame: a single copy, mtime beating path order, three copies, runtime read-only (no meta touched), and the created/repaired counters.
+Deviations: `ScanCandidate` also carries `is_new` / `type_fixed` / `skip` so the final loop counts created vs repaired correctly. Every log prefix in the file changed from `AssetRegistry:` to `[AssetRegistry]`. The file was not clang-formatted (see Found along the way).
+Deferred: nothing from the brief. The known git-mtime limitation stays until A3's reference index exists.
 
 ### A1.4 — Registry file operations + Rename / Delete in the content browser ⬜
 Driver (suggested): you (registry) / pair (UI)
@@ -134,6 +117,8 @@ Driver (suggested): you (registry) / pair (UI)
   Match existing popup patterns.
 - Call `register_file` after the editor writes a new scene (Save As) or prefab.
 Undo is out of scope (parent plan decision 15).
+**Edge case from A1.3:** `register_file` generates a handle outside `rebuild`, so it must check that handle against
+`by_handle` (under the lock) and regenerate on a clash. `rebuild`'s `used` set is local to the scan.
 **Done when:** rename a model and a folder containing assets in the browser: metas follow, handles are
 unchanged after reopen. Delete removes file + meta. Save As a new scene → meta exists immediately.
 
@@ -163,3 +148,13 @@ CLAUDE.md mentions `.meta` sidecars in the project layout line.
 - `AssetRegistry` path keys are case-sensitive (`generic_string()`). On Windows/macOS `Box.gltf` and `box.gltf` are
   the same file but different keys, so `get_handle` misses on a case-mismatched lookup. → A5/A7, when consumers
   start looking up by path (fold case on case-insensitive platforms or canonicalise through the filesystem).
+- `Honey_Runtime --project ~/Desktop/FirstGame` segfaulted once (1 run in 8, 2026-12-03), about 1 s after the first frame,
+  amid `VUID-vkCmdBindSamplerHeapEXT-pBindInfo-11228` / `vkCmdBindResourceHeapEXT-…-11236` reserved-range validation
+  errors. Not related to A1.3: the scan had already finished, and 3 reruns with the same duplicate didn't crash. No core
+  dump was kept. → `short_todos.md` / the descriptor-heap work; the reserved-range overlap errors show up on every run.
+- `.clang-format` is inconsistent and the existing code doesn't conform to it: `Honey/.clang-format` says
+  `PointerAlignment: Right` (CLAUDE.md and the code use Left), and even the outer config re-indents `public:`/`case`,
+  realigns trailing comments, adds `// namespace` comments and **sorts includes** (moving `hnpch.h` off the top, which
+  breaks the PCH-first rule; CLAUDE.md says "no include sorting"). Running clang-format on a touched file creates
+  diffs on lines the chunk never changed. → own chore: settle one config (`SortIncludes: Never`, Left pointers, match
+  the code), then decide whether to format the whole tree in one commit.
