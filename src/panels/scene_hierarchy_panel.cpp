@@ -1,5 +1,6 @@
 #include "scene_hierarchy_panel.h"
 #include "Honey/core/asset_paths.h"
+#include "Honey/asset/asset_registry.h"
 
 #include <type_traits>
 #include <filesystem>
@@ -253,6 +254,9 @@ namespace Honey {
                 if (!default_path.empty()) {
                     SceneSerializer serializer(m_context);
                     serializer.serialize_entity_prefab(entity, default_path);
+                    std::string register_error;
+                    if (!AssetRegistry::register_file(default_path, register_error))
+                        HN_WARN("Prefab isn't registered as an asset: {}", register_error);
                 } else {
                     ImGui::OpenPopup("Save Prefab As...");
                     HN_CORE_WARN("No default path for prefab found and no custom path implementation yet");

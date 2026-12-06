@@ -74,6 +74,10 @@ namespace Honey {
         void save_current_scene();
         bool has_scene_changed();
 
+        // Content browser hooks (A1.4). The open scene follows a rename/move of itself or a folder above it.
+        void on_asset_relocated(const std::filesystem::path& from, const std::filesystem::path& to);
+        bool is_open_scene_within(const std::filesystem::path& path) const;
+
         void on_scene_play();
         void on_scene_simulate();
         void on_scene_stop();
@@ -133,6 +137,7 @@ namespace Honey {
         //Panels
         SceneHierarchyPanel m_scene_hierarchy_panel;
         PropertiesPanel     m_properties_panel{m_scene_hierarchy_panel};
+        friend class ContentBrowserPanel;
         ContentBrowserPanel m_content_browser_panel;
         PhysicsDebugPanel   m_physics_debug_panel;
         ConsolePanel        m_console_panel;

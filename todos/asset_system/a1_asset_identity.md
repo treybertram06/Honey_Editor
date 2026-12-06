@@ -85,6 +85,23 @@ identity exist and survive renames.
   about and left unregistered (still a problem).
 - 2026-12-03: New `ScanResult::handles_reassigned`, shown in the summary line. A reassigned duplicate isn't a problem.
 - 2026-12-03: A1.3 driver is `you`.
+- 2026-12-05: A1.4 driver is `claude`, including F2 (rename) / Delete (confirm popup) shortcuts while the browser is focused.
+- 2026-12-05: Renaming the open scene (or a folder above it) updates `EditorLayer::m_scene_filepath`. Deleting the open
+  scene, or a folder that contains it, is disabled with a tooltip.
+- 2026-12-05: Rename/Delete are edit-mode only (disabled during play/simulate: running scripts load by path).
+- 2026-12-05: `AssetRegistry::rename` refuses a new name whose extension changes the `AssetType`. Non-addressable files
+  rename freely; renaming one *into* an addressable type registers it (meta created).
+- 2026-12-05 (hand test): the rename field works like Dolphin's: a word-wrapped multiline box as wide as the label that
+  grows downwards to show the whole name, with the name up to the extension pre-selected (folders: all). The extension
+  stays in the box and editable; a type-changing edit is refused by `AssetRegistry::rename` with a toast. Enter commits,
+  newlines/tabs are filtered out. (Replaces a single-line stem-only field that clipped long names.)
+- 2026-12-05: Workflow order changed to implement → hand test → review. The review guide is given only once the test
+  passes (`WORKFLOW.md`, `feature-workflow` skill).
+- 2026-12-05: File-op signature follows `ProjectTemplate::create`: `bool op(..., std::string& error)`. `remove` can't be
+  rolled back, so on a partial failure it returns false but the registry still matches the disk.
+- 2026-12-05: New names are checked for portability (no separators, `<>:"|?*`, leading dot, trailing dot/space, `.meta`).
+- 2026-12-05: "Equal to or inside a folder" is needed by the registry, the browser and `EditorLayer`, so it goes in a new
+  `Honey/utils/path_utils.h` (`PathUtils::is_within`, `PathUtils::rebase`).
 
 ## Chunks
 
@@ -98,36 +115,26 @@ Implemented: `asset/asset_registry.{h,cpp}`: a static `AssetRegistry` with `rebu
 Deviations: a `ScanMode` (the runtime never writes metas); dot-files and dot-folders are skipped; stray metas (beside a non-addressable file) get their own warning; `load_project`'s failed-restore branch now goes through `close_project()`. All of these are listed in Decisions.
 Deferred: duplicate handles use a first-in-sorted-order stopgap (`TODO(A1.3)` in `rebuild`) → A1.3. Case-sensitive path keys → A5/A7. Changes made outside the editor need a reopen → A8.
 
-### A1.3 — Duplicate-handle repair ✅ implemented, hand-tested (commit pending)
+### A1.3 — Duplicate-handle repair ✅ implemented, hand-tested (Honey 0f47b88, outer 8197fc3)
 Implemented: `AssetRegistry::rebuild` (`asset_registry.cpp`) now runs in two passes. Pass 1 reads every meta into a `ScanCandidate` list without writing anything. Pass 2 groups the candidates by handle, keeps the oldest `.meta` mtime (tie: earlier path), gives each copy a handle that isn't in use (`create_missing`) or leaves it unregistered (`read_only`), then writes each changed meta once and fills the maps. New `ScanResult::handles_reassigned` in the summary line. Handles for missing metas are also unique project-wide now. Hand-tested on FirstGame: a single copy, mtime beating path order, three copies, runtime read-only (no meta touched), and the created/repaired counters.
 Deviations: `ScanCandidate` also carries `is_new` / `type_fixed` / `skip` so the final loop counts created vs repaired correctly. Every log prefix in the file changed from `AssetRegistry:` to `[AssetRegistry]`. The file was not clang-formatted (see Found along the way).
 Deferred: nothing from the brief. The known git-mtime limitation stays until A3's reference index exists.
 
-### A1.4 — Registry file operations + Rename / Delete in the content browser ⬜
-Driver (suggested): you (registry) / pair (UI)
-**Goal:** rename and delete in the editor keep metas paired and the registry correct.
-**Touches:** `asset/asset_registry.{h,cpp}`; `src/panels/content_browser_panel.{h,cpp}`.
-**Shape:**
-- Registry: `rename(path, new_name)`, `move(from, to_dir)`, `remove(path)`, `register_file(path)` (for
-  files the editor creates while open). All work on **files and folders**: a folder op updates every
-  registered path underneath it. Moves the `.meta` with the file. Returns an error string on failure
-  (target exists, outside `Assets/`, I/O error) instead of half-applying.
-- Browser: context-menu Rename (inline text field) and Delete (confirmation popup that says references to it
-  will break; the reference index arrives in A3). Permanent delete; OS trash is a `short_todos.md` item.
-  Match existing popup patterns.
-- Call `register_file` after the editor writes a new scene (Save As) or prefab.
-Undo is out of scope (parent plan decision 15).
-**Edge case from A1.3:** `register_file` generates a handle outside `rebuild`, so it must check that handle against
-`by_handle` (under the lock) and regenerate on a clash. `rebuild`'s `used` set is local to the scan.
-**Done when:** rename a model and a folder containing assets in the browser: metas follow, handles are
-unchanged after reopen. Delete removes file + meta. Save As a new scene → meta exists immediately.
+### A1.4 — Registry file operations + Rename / Delete in the content browser ✅ implemented, hand-tested (commit pending)
+Implemented: `AssetRegistry::rename/move/remove/register_file/is_in_assets` (`asset_registry.{h,cpp}`) on files and folders. They validate first, move the `.meta` with the file (rolled back if it can't follow), re-key every registered path under a folder, delete the file before its meta, and report failures through `std::string& error`. The registry now stores its `root`. New `utils/path_utils.h` (`PathUtils::normalized/is_within/rebase/is_portable_name`). Content browser: one shared context menu with Rename (F2) and Delete (Del); a Dolphin-style word-wrapped rename box with the name up to the extension pre-selected; a delete confirmation modal; ops disabled outside edit mode; the open scene can't be deleted. `EditorLayer::on_asset_relocated` keeps `m_scene_filepath` following a rename. Save As (inside `Assets/`) and Create Prefab call `register_file`. Editor Delete (delete entity) is skipped while the browser has focus.
+Deviations: `PathUtils` (the helper was needed in three places); `is_in_assets` (so Save As outside `Assets/` stays silent); portable-name checks; renaming a plain file into an addressable type registers it; the Delete-key focus guard (or Delete in the browser would also delete the selected entity); the context-menu dedupe ("Open" now disabled for files). The rename field went through two hand-test rounds (see Decisions). About 600 lines, above the chunk guideline, because the registry ops have no caller without the UI.
+Deferred: drag-and-drop move and New Folder → A1.5 (`move` exists; brief updated). Dangling-reference warning on rename → A3. Manifest scene paths not following a rename, and `save_scene_as` not updating `m_scene_filepath` → Found along the way.
 
 ### A1.5 — Move by drag and drop, New Folder ⬜
 Driver (suggested): pair
 **Goal:** reorganising `Assets/` in the browser is possible and safe.
 **Touches:** `src/panels/content_browser_panel.cpp`.
 **Shape:** folders (and the breadcrumb/back entry for the parent) become drop targets for
-`CONTENT_BROWSER_ITEM`; dropping calls `AssetRegistry::move`. Context menu on empty space: New Folder.
+`CONTENT_BROWSER_ITEM`; dropping calls `AssetRegistry::move` (exists since A1.4, refuses folder-into-itself and
+name collisions). After a successful move call `EditorLayer::on_asset_relocated(from, to)` so the open scene follows,
+and gate it with `ContentBrowserPanel::why_cant_modify` (edit mode only), like Rename. The payload is
+asset-relative: resolve it with `AssetPaths::resolve` first. Context menu on empty space: New Folder, which needs
+no registry call (folders have no meta) but must use `PathUtils::is_portable_name`.
 **Edge cases:** dropping a folder into itself or a descendant; name collision at the target.
 **Done when:** drag a model into a subfolder and back up a level; reopen; handles unchanged, no orphan or
 duplicate warnings. Milestone close-out: the parent plan's A1 done-when holds on Sandbox and FirstGame;
@@ -158,3 +165,18 @@ CLAUDE.md mentions `.meta` sidecars in the project layout line.
   breaks the PCH-first rule; CLAUDE.md says "no include sorting"). Running clang-format on a touched file creates
   diffs on lines the chunk never changed. → own chore: settle one config (`SortIncludes: Never`, Left pointers, match
   the code), then decide whether to format the whole tree in one commit.
+- `EditorLayer::save_scene_as` never updates `m_scene_filepath` (only `open_scene` does), so after Save As, Ctrl+S
+  writes to the *old* file again. Pre-existing, not caused by A1.4. → `short_todos.md`.
+- Renaming/moving a scene listed in the `.honeyproj` (`StartScene`, `Scenes:`) leaves the manifest pointing at the old
+  path: the project then can't find its start scene. Same class as every other dangling reference until A3/A5, but the
+  manifest is the most painful one. → A3 (reference index), or a small follow-up that rewrites manifest paths in
+  `EditorLayer::on_asset_relocated`.
+- `has_parent_segment` in `asset_paths.cpp:88` is a file-local path helper that belongs in the new `PathUtils`.
+  → the helpers chore above.
+- Before A1.4, the global Delete key deleted the selected entity even with the content browser focused; A1.4 adds a
+  focus check for the browser only. Other panels with text-free focus still forward Delete. → leave unless it bites.
+- Rename gives no "references will break" warning (Delete does). Hand-testing A1.4 confirmed it: renaming
+  `Lantern_01_4k.gltf` left `main.hns` with a missing-asset report (the path is kept on the component, so saving
+  doesn't lose it). → A3: the reference index should drive a warning for rename/move as well as delete.
+- `editor_layer.cpp` includes `hnpch.h` after nine other headers (pre-existing; CLAUDE.md says PCH first). → the
+  clang-format/includes chore above.

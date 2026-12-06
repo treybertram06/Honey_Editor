@@ -3,6 +3,8 @@
 #include "Honey/renderer/texture.h"
 #include <filesystem>
 
+struct ImGuiInputTextCallbackData;
+
 namespace Honey {
     class ContentBrowserPanel : public EditorPanel {
     public:
@@ -12,8 +14,21 @@ namespace Honey {
         const char* name() const override { return "Content Browser"; }
         void on_imgui_render(EditorLayer& editor) override;
 
+        // Last frame: the browser (or a child of it) had keyboard focus. EditorLayer skips its own Delete
+        // (delete entity) shortcut while this is true.
+        bool is_focused() const { return m_focused; }
+
     private:
         Ref<Texture2D> get_icon_for_extension(const std::string& path);
+
+        // Disk changes go through AssetRegistry and are applied after the directory loop, never while iterating.
+        std::string why_cant_modify(EditorLayer& editor, const std::filesystem::path& path, bool deleting) const;   // empty = allowed
+        void draw_item_context_menu(EditorLayer& editor, const std::filesystem::path& path, bool is_directory);
+        void draw_item_label(const std::filesystem::path& path, const std::string& label);   // name or rename field
+        static int rename_input_callback(ImGuiInputTextCallbackData* data);
+        void begin_rename(const std::filesystem::path& path);
+        void commit_rename(EditorLayer& editor);
+        void draw_delete_popup(EditorLayer& editor);
 
         enum class ViewMode {
             Grid = 0,
@@ -26,6 +41,16 @@ namespace Honey {
 
         Ref<Texture2D> m_directory_icon;
         Ref<Texture2D> m_file_icon;
+
+        std::filesystem::path m_renaming_path;   // item showing the inline rename field (empty = none)
+        char m_rename_buffer[256] = "";
+        int m_rename_select_end = 0;             // initial selection [0, end): the name without its extension
+        bool m_rename_select_pending = false;    // apply that selection once the field is active
+        bool m_rename_focus_pending = false;     // focus the field on its first frame
+        bool m_rename_commit_pending = false;    // Enter / click-away: apply after the loop
+        std::filesystem::path m_delete_path;     // waiting for confirmation in the popup
+        bool m_delete_popup_pending = false;     // OpenPopup at window level (not inside the item's context menu)
+        bool m_focused = false;
 
         char m_search_filter[128] = "";
         bool m_show_hidden = true;

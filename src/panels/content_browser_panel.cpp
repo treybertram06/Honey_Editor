@@ -3,6 +3,9 @@
 #include "../editor_paths.h"
 #include "Honey/core/asset_paths.h"
 #include "Honey/asset/asset_meta.h"
+#include "Honey/asset/asset_registry.h"
+#include "Honey/utils/path_utils.h"
+#include "../editor_layer.h"
 
 #include <imgui.h>
 #include <filesystem>
@@ -63,11 +66,13 @@ namespace Honey {
         m_file_icon = Texture2D::create_async(EditorPaths::resource("icons/content_browser/document.png").string());
     }
 
-    void ContentBrowserPanel::on_imgui_render(EditorLayer&) {
+    void ContentBrowserPanel::on_imgui_render(EditorLayer& editor) {
         if (!ImGui::Begin(name(), &m_open)) {
+            m_focused = false;
             ImGui::End();
             return;
         }
+        m_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
         // Follow the open project: a different asset root (or none) resets the view.
         if (m_root != AssetPaths::asset_root()) {
@@ -75,6 +80,10 @@ namespace Honey {
             m_current_directory = m_root;
             memset(m_search_filter, 0, sizeof(m_search_filter));
             m_selected_path.clear();
+            m_renaming_path.clear();
+            m_rename_commit_pending = false;
+            m_delete_path.clear();
+            m_delete_popup_pending = false;
         }
         if (m_root.empty()) {
             ImGui::TextDisabled("No project open.");
@@ -198,45 +207,19 @@ namespace Honey {
             }
 
             Ref<Texture2D> icon = get_icon_for_extension(path.string());
+            const bool is_directory = it.is_directory();
 
             // Selection highlight
             bool is_selected = (m_selected_path == path);
             ImVec4 button_color = is_selected ? ImVec4(0.2f, 0.4f, 0.9f, 0.4f) : ImVec4(0, 0, 0, 0);
             ImGui::PushStyleColor(ImGuiCol_Button, button_color);
 
-            // --- Draw icon (button) and optional text, depending on view mode ---
-            if (m_view_mode == ViewMode::Grid) {
-                // Grid: big square icon, label underneath
-                if (UI::ImageButton(filename_string.c_str(),
-                                    icon->get_imgui_texture_id(),
-                                    { thumbnail_size, thumbnail_size })) {
-                    m_selected_path = path;
-                                    }
-            } else {
-                // List: smaller icon with text on the same row
-                ImVec2 icon_size(thumbnail_size * 0.5f, thumbnail_size * 0.5f);
-                if (UI::ImageButton(filename_string.c_str(),
-                                    icon->get_imgui_texture_id(),
-                                    icon_size)) {
-                    m_selected_path = path;
-                                    }
+            // Grid: big square icon, label underneath. List: smaller icon with the label on the same row.
+            const float icon_size = (m_view_mode == ViewMode::Grid) ? thumbnail_size : thumbnail_size * 0.5f;
+            if (UI::ImageButton(filename_string.c_str(), icon->get_imgui_texture_id(), { icon_size, icon_size }))
+                m_selected_path = path;
 
-                // Attach context menu directly to this icon item
-                if (ImGui::BeginPopupContextItem()) {
-                    if (ImGui::MenuItem("Open")) {
-                        if (it.is_directory()) {
-                            m_current_directory /= path.filename();
-                            memset(m_search_filter, 0, sizeof(m_search_filter));
-                            m_selected_path.clear();
-                        }
-                        // else: future hook for opening files directly
-                    }
-                    ImGui::EndPopup();
-                }
-
-                ImGui::SameLine();
-                ImGui::TextWrapped("%s", filename_string.c_str());
-            }
+            draw_item_context_menu(editor, path, is_directory);
 
             // Drag-drop source (attached to the icon item)
             if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
@@ -251,37 +234,231 @@ namespace Honey {
 
             // Double-click to enter directory (works for both grid and list)
             if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                if (it.is_directory()) {
+                if (is_directory) {
                     m_current_directory /= path.filename();
                     memset(m_search_filter, 0, sizeof(m_search_filter));
                     m_selected_path.clear();
                 }
             }
 
-            // Grid mode: attach context menu to the grid icon *after* it's drawn
-            if (m_view_mode == ViewMode::Grid) {
-                if (ImGui::BeginPopupContextItem()) {
-                    if (ImGui::MenuItem("Open")) {
-                        if (it.is_directory()) {
-                            m_current_directory /= path.filename();
-                            memset(m_search_filter, 0, sizeof(m_search_filter));
-                            m_selected_path.clear();
-                        }
-                    }
-                    ImGui::EndPopup();
-                }
-
-                ImGui::TextWrapped("%s", filename_string.c_str());
-            }
+            if (m_view_mode == ViewMode::List)
+                ImGui::SameLine();
+            draw_item_label(path, filename_string);
 
             ImGui::NextColumn();
         }
 
         ImGui::Columns(1);
 
+        // Disk changes happen here, after the directory iterator is done.
+        if (m_rename_commit_pending)
+            commit_rename(editor);
+        std::error_code rename_ec;
+        if (!m_renaming_path.empty() && !std::filesystem::exists(m_renaming_path, rename_ec))
+            m_renaming_path.clear();   // gone (deleted outside the editor)
+
         ImGui::EndChild();
 
+        // Shortcuts on the selected item. Only while the browser has focus, nothing is being typed and no popup
+        // is open, and only for an item in the folder on screen (the rename field has to be visible).
+        const bool selection_visible = !m_selected_path.empty() &&
+                                       PathUtils::normalized(m_selected_path.parent_path()) ==
+                                       PathUtils::normalized(m_current_directory);
+        if (m_focused && selection_visible && m_renaming_path.empty() && !ImGui::GetIO().WantTextInput &&
+            !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+            if (ImGui::IsKeyPressed(ImGuiKey_F2, false)) {
+                if (const std::string why = why_cant_modify(editor, m_selected_path, false); why.empty())
+                    begin_rename(m_selected_path);
+                else
+                    editor.m_notification_center.push_toast(UI::ToastType::Warning, "Can't rename", why);
+            } else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
+                if (const std::string why = why_cant_modify(editor, m_selected_path, true); why.empty()) {
+                    m_delete_path = m_selected_path;
+                    m_delete_popup_pending = true;
+                } else {
+                    editor.m_notification_center.push_toast(UI::ToastType::Warning, "Can't delete", why);
+                }
+            }
+        }
+
+        draw_delete_popup(editor);
+
         ImGui::End();
+    }
+
+    std::string ContentBrowserPanel::why_cant_modify(EditorLayer& editor, const std::filesystem::path& path,
+                                                     bool deleting) const {
+        if (editor.m_scene_state != EditorLayer::SceneState::edit)
+            return "Stop play mode first: the running game loads assets by path.";
+        if (deleting && editor.is_open_scene_within(path)) {
+            std::error_code ec;
+            return std::filesystem::is_directory(path, ec) ? "This folder contains the open scene."
+                                                           : "This is the open scene.";
+        }
+        return {};
+    }
+
+    void ContentBrowserPanel::draw_item_context_menu(EditorLayer& editor, const std::filesystem::path& path,
+                                                     bool is_directory) {
+        if (!ImGui::BeginPopupContextItem())
+            return;
+        m_selected_path = path;
+
+        if (ImGui::MenuItem("Open", nullptr, false, is_directory)) {
+            m_current_directory /= path.filename();
+            memset(m_search_filter, 0, sizeof(m_search_filter));
+            m_selected_path.clear();
+        }
+        ImGui::Separator();
+
+        const std::string why_not_rename = why_cant_modify(editor, path, false);
+        if (ImGui::MenuItem("Rename", "F2", false, why_not_rename.empty()))
+            begin_rename(path);
+        if (!why_not_rename.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", why_not_rename.c_str());
+
+        const std::string why_not_delete = why_cant_modify(editor, path, true);
+        if (ImGui::MenuItem("Delete", "Del", false, why_not_delete.empty())) {
+            m_delete_path = path;
+            m_delete_popup_pending = true;
+        }
+        if (!why_not_delete.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", why_not_delete.c_str());
+
+        ImGui::EndPopup();
+    }
+
+    void ContentBrowserPanel::draw_item_label(const std::filesystem::path& path, const std::string& label) {
+        if (m_renaming_path != path) {
+            ImGui::TextWrapped("%s", label.c_str());
+            return;
+        }
+
+        // Like a file manager (Dolphin): the box is as wide as the label column and grows downwards so the
+        // whole name stays readable, wrapping inside long words when it has to.
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const float width = ImGui::GetContentRegionAvail().x;
+        // InputTextMultiline wraps at its inner width minus room it keeps for a vertical scrollbar.
+        const float wrap_width = std::max(1.0f, width - style.FramePadding.x * 2.0f - style.ScrollbarSize);
+        const float text_height = ImGui::CalcTextSize(m_rename_buffer, nullptr, false, wrap_width).y;
+
+        if (m_rename_focus_pending) {
+            ImGui::SetKeyboardFocusHere();
+            m_rename_focus_pending = false;
+        }
+        constexpr ImGuiInputTextFlags flags = ImGuiInputTextFlags_WordWrap |
+                                              ImGuiInputTextFlags_EnterReturnsTrue |
+                                              ImGuiInputTextFlags_CtrlEnterForNewLine |   // Enter commits
+                                              ImGuiInputTextFlags_CallbackAlways |
+                                              ImGuiInputTextFlags_CallbackCharFilter;
+        const bool entered = ImGui::InputTextMultiline("##rename", m_rename_buffer, sizeof(m_rename_buffer),
+                                                       ImVec2(width, text_height + style.FramePadding.y * 2.0f),
+                                                       flags, &ContentBrowserPanel::rename_input_callback, this);
+        if (entered) {
+            m_rename_commit_pending = true;
+        } else if (ImGui::IsItemDeactivated()) {
+            // Escape cancels; clicking elsewhere commits, like a file manager.
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+                m_renaming_path.clear();
+            else
+                m_rename_commit_pending = true;
+        }
+    }
+
+    int ContentBrowserPanel::rename_input_callback(ImGuiInputTextCallbackData* data) {
+        auto* panel = static_cast<ContentBrowserPanel*>(data->UserData);
+        if (data->EventFlag == ImGuiInputTextFlags_CallbackCharFilter)
+            return (data->EventChar == '\n' || data->EventChar == '\t') ? 1 : 0;   // 1 = discard: names are one line
+
+        // First active frame: select the name without its extension, so typing keeps the extension.
+        if (panel->m_rename_select_pending) {
+            data->SelectionStart = 0;
+            data->SelectionEnd = std::min(panel->m_rename_select_end, data->BufTextLen);
+            data->CursorPos = data->SelectionEnd;
+            panel->m_rename_select_pending = false;
+        }
+        return 0;
+    }
+
+    void ContentBrowserPanel::begin_rename(const std::filesystem::path& path) {
+        m_renaming_path = path;
+        m_selected_path = path;
+        const std::string name = path.filename().string();
+        std::snprintf(m_rename_buffer, sizeof(m_rename_buffer), "%s", name.c_str());
+
+        // Files: select up to the extension (Box|.gltf). Folders and dot-less names: everything.
+        std::error_code ec;
+        const std::string stem = path.stem().string();
+        const bool select_stem = !std::filesystem::is_directory(path, ec) && path.has_extension() && !stem.empty();
+        m_rename_select_end = static_cast<int>(select_stem ? stem.size() : name.size());
+        m_rename_select_pending = true;
+        m_rename_focus_pending = true;
+        m_rename_commit_pending = false;
+    }
+
+    void ContentBrowserPanel::commit_rename(EditorLayer& editor) {
+        const std::filesystem::path from = m_renaming_path;
+        const std::string new_name = m_rename_buffer;
+        m_renaming_path.clear();
+        m_rename_commit_pending = false;
+        if (from.empty() || new_name == from.filename().string())
+            return;
+
+        // Re-checked: play mode may have started while the field was open.
+        if (const std::string why = why_cant_modify(editor, from, false); !why.empty()) {
+            editor.m_notification_center.push_toast(UI::ToastType::Warning, "Can't rename", why);
+            return;
+        }
+        std::string error;
+        if (!AssetRegistry::rename(from, new_name, error)) {
+            editor.m_notification_center.push_toast(UI::ToastType::Error, "Couldn't rename", error, 6.0f);
+            return;
+        }
+        const std::filesystem::path to = from.parent_path() / new_name;
+        editor.on_asset_relocated(from, to);
+        if (m_selected_path == from)
+            m_selected_path = to;
+    }
+
+    void ContentBrowserPanel::draw_delete_popup(EditorLayer& editor) {
+        if (m_delete_popup_pending) {
+            ImGui::OpenPopup("Delete Asset?");
+            m_delete_popup_pending = false;
+        }
+
+        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        if (!ImGui::BeginPopupModal("Delete Asset?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+            return;
+
+        const std::string rel = m_delete_path.lexically_relative(m_root).generic_string();
+        std::error_code ec;
+        const bool is_directory = std::filesystem::is_directory(m_delete_path, ec);
+        ImGui::Text("Delete '%s'%s?", rel.c_str(), is_directory ? " and everything in it" : "");
+        ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f),
+                           "This can't be undone. Scenes and prefabs that reference it will break.");
+        ImGui::Spacing();
+
+        if (ImGui::Button("Delete", ImVec2(120.0f, 0.0f))) {
+            std::string error;
+            if (const std::string why = why_cant_modify(editor, m_delete_path, true); !why.empty())
+                editor.m_notification_center.push_toast(UI::ToastType::Warning, "Can't delete", why);
+            else if (!AssetRegistry::remove(m_delete_path, error))
+                editor.m_notification_center.push_toast(UI::ToastType::Error, "Couldn't delete", error, 6.0f);
+
+            if (!m_selected_path.empty() && PathUtils::is_within(m_selected_path, m_delete_path))
+                m_selected_path.clear();
+            if (!m_renaming_path.empty() && PathUtils::is_within(m_renaming_path, m_delete_path))
+                m_renaming_path.clear();
+            m_delete_path.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(120.0f, 0.0f))) {
+            m_delete_path.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SetItemDefaultFocus();   // Enter cancels; deleting takes a deliberate click
+        ImGui::EndPopup();
     }
 
     Ref<Texture2D> ContentBrowserPanel::get_icon_for_extension(const std::string& path) {

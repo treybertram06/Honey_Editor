@@ -6,6 +6,7 @@
 #include "Honey/core/asset_paths.h"
 #include "Honey/asset/asset_registry.h"
 #include "Honey/core/task_system.h"
+#include "Honey/utils/path_utils.h"
 
 #include <glm/glm/gtc/type_ptr.hpp>
 #include "hnpch.h"
@@ -915,6 +916,8 @@ namespace Honey {
 
         case KeyCode::Delete:
             {
+                if (m_content_browser_panel.is_focused())
+                    break;   // the browser's own Delete (asset) shortcut
                 Entity selected = m_scene_hierarchy_panel.get_selected_entity();
                 if (selected.is_valid()) {
                     m_scene_hierarchy_panel.delete_entity(selected);
@@ -1212,6 +1215,11 @@ namespace Honey {
 
             SceneSerializer serializer(m_active_scene, &meta);
             serializer.serialize(path);
+            if (AssetRegistry::is_in_assets(path)) {
+                std::string error;
+                if (!AssetRegistry::register_file(path, error))
+                    HN_WARN("Saved scene isn't registered as an asset: {}", error);
+            }
             m_editor_scene->clear_dirty();
             m_notification_center.push_toast(UI::ToastType::Success, "Scene Saved", "Scene saved to " + path.filename().string());
         }
@@ -1219,6 +1227,15 @@ namespace Honey {
 
     void EditorLayer::save_current_scene() {
         save_scene_as(m_scene_filepath);
+    }
+
+    void EditorLayer::on_asset_relocated(const std::filesystem::path& from, const std::filesystem::path& to) {
+        if (is_open_scene_within(from))
+            m_scene_filepath = PathUtils::rebase(m_scene_filepath, from, to);
+    }
+
+    bool EditorLayer::is_open_scene_within(const std::filesystem::path& path) const {
+        return !m_scene_filepath.empty() && PathUtils::is_within(m_scene_filepath, path);
     }
 
     // Note to self, editor scene is null in some cases so the copy doesnt work, test from fresh scene on boot, ctrlN scene, and saved scene to confirm

@@ -39,7 +39,7 @@ and does that phase. Natural phrasing is enough: "let's start A1.1", "it builds,
 |---|---|---|
 | ⬜ todo | Spec'd in the milestone doc | — |
 | 🔨 doing | Brief refined, questions answered; code is being written | Claude, at chunk start |
-| 👀 review | Code written; user has built and hand-tested | user says so |
+| 👀 review | Code written, hand test passed, being reviewed | Claude, once the test passed and review has no must-fix |
 | ✅ done | Reviewed, doc updated, committed | Claude, at close |
 
 1. **Start**: picks the next ⬜ chunk (or the named one), re-reads the plan invariants and the
@@ -50,14 +50,16 @@ and does that phase. Natural phrasing is enough: "let's start A1.1", "it builds,
    - `claude`: Claude writes it (boilerplate, plumbing, or something the user doesn't care to learn).
    - `pair`: Claude writes a named part, user writes the rest.
 2. **Implement.** Stay inside the brief. Anything discovered that's out of scope goes in the milestone's
-   *Found along the way* list, not into the diff. When Claude wrote the code, it ends with a **review
-   guide**: every created/edited file in both repos (new / edited / moved-only), in a recommended review
-   order (dependencies first, callers after, build files and docs last), each with what to look for. The
-   user reviews from that list and writes the commit notes as they go.
-3. **Build + hand test** (user, via CLion). Claude never claims a chunk works without the user's test result.
-4. **Review**: Claude reviews the working diff (outer repo + `Honey/`) against the brief, the
-   invariants and CLAUDE.md conventions. Findings are ranked: *must fix* (bug / invariant break),
-   *should fix*, *nit*. Teaching notes where something is subtle.
+   *Found along the way* list, not into the diff. Ends with the hand test to run (no review guide yet).
+3. **Build + hand test first** (user, via CLion). Bugs and unwanted behaviour get fixed and re-tested until
+   the test passes cleanly. Reviewing code before it passes is wasted effort, since a failing test changes it.
+   Claude never claims a chunk works without the user's test result.
+4. **Review** (only after the test passed): Claude reviews the working diff (outer repo + `Honey/`) against
+   the brief, the invariants and CLAUDE.md conventions. Findings are ranked: *must fix* (bug / invariant
+   break), *should fix*, *nit*. Teaching notes where something is subtle. When Claude wrote the code, this
+   is also when it gives the **review guide**: every created/edited file in both repos (new / edited /
+   moved-only), in a recommended review order (dependencies first, callers after, build files and docs
+   last), each with what to look for. The user reviews from that list and writes the commit notes as they go.
 5. **Close**: Claude rewrites the chunk section into its done form (below), updates *Decisions*
    and *Found along the way*. **The user writes the commit message(s) and commits**; Claude checks them
    against the diff only when asked.
