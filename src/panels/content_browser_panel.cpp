@@ -86,6 +86,9 @@ namespace Honey {
             m_delete_popup_pending = false;
             m_move_from.clear();
             m_move_to_dir.clear();
+            m_pending_navigation.clear();
+            m_drag_hover_target.clear();
+            m_drag_hover_time = 0.0f;
         }
         if (m_root.empty()) {
             ImGui::TextDisabled("No project open.");
@@ -96,6 +99,9 @@ namespace Honey {
         std::error_code dir_ec;
         if (!std::filesystem::is_directory(m_current_directory, dir_ec))
             m_current_directory = m_root;
+
+        // While an item is held, right-click navigates (move_drop_target), so no context menu may open from it.
+        const bool dragging_item = is_dragging_item();
 
         // --- Top bar: breadcrumbs + view mode toggle ---
         {
@@ -214,6 +220,10 @@ namespace Honey {
             Ref<Texture2D> icon = get_icon_for_extension(path.string());
             const bool is_directory = it.is_directory();
 
+            // IDs by path, not name: after navigating with a held item, a same-named folder elsewhere would
+            // otherwise share the dragged item's ID and ImGui would refuse it as a drop target.
+            ImGui::PushID(relative_path.generic_string().c_str());
+
             // Selection highlight
             bool is_selected = (m_selected_path == path);
             ImVec4 button_color = is_selected ? ImVec4(0.2f, 0.4f, 0.9f, 0.4f) : ImVec4(0, 0, 0, 0);
@@ -224,14 +234,16 @@ namespace Honey {
             if (UI::ImageButton(filename_string.c_str(), icon->get_imgui_texture_id(), { icon_size, icon_size }))
                 m_selected_path = path;
 
-            draw_item_context_menu(editor, path, is_directory);
+            if (!dragging_item)
+                draw_item_context_menu(editor, path, is_directory);
 
-            // Drag-drop source (attached to the icon item)
-            if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
+            // Drag-drop source (attached to the icon item). No preview tooltip here: draw_drag_tooltip draws it,
+            // since this item stops being submitted once a drag navigates away from its folder.
+            if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID |
+                                           ImGuiDragDropFlags_SourceNoPreviewTooltip)) {
                 std::string path_str = relative_path.string();
                 ImGui::SetDragDropPayload("CONTENT_BROWSER_ITEM",
                     path_str.c_str(), path_str.size() + 1, ImGuiCond_Once);
-                ImGui::TextUnformatted(path_str.c_str());
                 ImGui::EndDragDropSource();
             }
             if (is_directory)
@@ -251,6 +263,7 @@ namespace Honey {
             if (m_view_mode == ViewMode::List)
                 ImGui::SameLine();
             draw_item_label(path, filename_string);
+            ImGui::PopID();
 
             ImGui::NextColumn();
         }
@@ -260,14 +273,35 @@ namespace Honey {
         // Disk changes happen here, after the directory iterator is done.
         if (m_rename_commit_pending)
             commit_rename(editor);
-        if (!m_move_from.empty())
-            commit_move(editor);
-        draw_background_context_menu(editor);
+        if (!dragging_item)
+            draw_background_context_menu(editor);
         std::error_code rename_ec;
         if (!m_renaming_path.empty() && !std::filesystem::exists(m_renaming_path, rename_ec))
             m_renaming_path.clear();   // gone (deleted outside the editor)
 
         ImGui::EndChild();
+
+        // Empty space in the results area drops into the folder on screen, like a file manager. The child window
+        // is the last item; folder icons and breadcrumbs inside it still win, since ImGui gives a drop to the
+        // smallest target under the cursor. Not navigable: it is the folder on screen, and as it lies under every
+        // item it would reset their hold-to-open timer each frame.
+        move_drop_target(m_current_directory, false);
+
+        if (!m_move_from.empty())
+            commit_move(editor);
+        if (!m_pending_navigation.empty()) {
+            m_current_directory = m_pending_navigation;
+            m_pending_navigation.clear();
+            memset(m_search_filter, 0, sizeof(m_search_filter));
+            // Whatever lands under the cursor in the new folder starts its own hold timer from zero.
+            m_drag_hover_target.clear();
+            m_drag_hover_time = 0.0f;
+        }
+        if (!m_drag_hover_seen) {
+            m_drag_hover_target.clear();
+            m_drag_hover_time = 0.0f;
+        }
+        m_drag_hover_seen = false;
 
         // Shortcuts on the selected item. Only while the browser has focus, nothing is being typed and no popup
         // is open, and only for an item in the folder on screen (the rename field has to be visible).
@@ -292,6 +326,7 @@ namespace Honey {
         }
 
         draw_delete_popup(editor);
+        draw_drag_tooltip();
 
         ImGui::End();
     }
@@ -471,9 +506,29 @@ namespace Honey {
         ImGui::EndPopup();
     }
 
-    void ContentBrowserPanel::move_drop_target(const std::filesystem::path& target_dir) {
+    void ContentBrowserPanel::move_drop_target(const std::filesystem::path& target_dir, bool navigable) {
         if (!ImGui::BeginDragDropTarget())
             return;
+
+        // Navigation while holding an item: the held left button can't click, so right-click opens the target,
+        // and holding still over it does too. Never into the held item itself (or below it), never on release.
+        if (navigable && is_dragging_item() && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            m_drag_hover_seen = true;
+            if (m_drag_hover_target != target_dir) {
+                m_drag_hover_target = target_dir;
+                m_drag_hover_time = 0.0f;
+            } else {
+                m_drag_hover_time += ImGui::GetIO().DeltaTime;
+            }
+
+            const std::filesystem::path held =
+                AssetPaths::resolve(static_cast<const char*>(ImGui::GetDragDropPayload()->Data));
+            const bool can_open = !PathUtils::is_within(target_dir, held) &&
+                                  PathUtils::normalized(target_dir) != PathUtils::normalized(m_current_directory);
+            if (can_open && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || m_drag_hover_time >= k_drag_hold_to_open))
+                m_pending_navigation = target_dir;
+        }
+
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
             // The payload is asset-relative (see the drag source in on_imgui_render).
             m_move_from = AssetPaths::resolve(static_cast<const char*>(payload->Data));
@@ -511,6 +566,22 @@ namespace Honey {
             m_selected_path = PathUtils::rebase(m_selected_path, from, to);
         if (PathUtils::is_within(m_renaming_path, from))
             m_renaming_path.clear();   // its field was in the folder we left
+    }
+
+    bool ContentBrowserPanel::is_dragging_item() {
+        const ImGuiPayload* payload = ImGui::GetDragDropPayload();
+        return payload && payload->IsDataType("CONTENT_BROWSER_ITEM");
+    }
+
+    void ContentBrowserPanel::draw_drag_tooltip() {
+        if (!is_dragging_item())
+            return;
+        // Drawn from the payload (asset-relative path), like ImGui's own drag preview: translucent, by the cursor.
+        ImGui::SetNextWindowBgAlpha(ImGui::GetStyle().Colors[ImGuiCol_PopupBg].w * 0.60f);
+        if (ImGui::BeginTooltip()) {
+            ImGui::TextUnformatted(static_cast<const char*>(ImGui::GetDragDropPayload()->Data));
+            ImGui::EndTooltip();
+        }
     }
 
     void ContentBrowserPanel::draw_background_context_menu(EditorLayer& editor) {

@@ -30,9 +30,13 @@ namespace Honey {
         void commit_rename(EditorLayer& editor);
         void draw_delete_popup(EditorLayer& editor);
         // Makes the last item (a folder or breadcrumb) accept a dragged CONTENT_BROWSER_ITEM; the move itself
-        // waits for commit_move after the loop.
-        void move_drop_target(const std::filesystem::path& target_dir);
+        // waits for commit_move after the loop. While the item is held over it, a right-click or holding still
+        // for k_drag_hold_to_open opens target_dir (m_pending_navigation, applied after the loop), unless
+        // `navigable` is false (the empty-space target: it overlaps every item and must not steal their timer).
+        void move_drop_target(const std::filesystem::path& target_dir, bool navigable = true);
         void commit_move(EditorLayer& editor);
+        static bool is_dragging_item();   // a CONTENT_BROWSER_ITEM payload is being held
+        void draw_drag_tooltip();         // the panel's own: the source item disappears when its folder is left
         void draw_background_context_menu(EditorLayer& editor);   // right-click on empty space
         void create_folder(EditorLayer& editor);                  // "New Folder" (unique) + inline rename
 
@@ -58,6 +62,11 @@ namespace Honey {
         bool m_delete_popup_pending = false;     // OpenPopup at window level (not inside the item's context menu)
         std::filesystem::path m_move_from;       // item dropped on a folder/breadcrumb, moved after the loop (empty = none)
         std::filesystem::path m_move_to_dir;     // ...into this folder
+        std::filesystem::path m_pending_navigation;   // folder opened while dragging, applied after the loop
+        std::filesystem::path m_drag_hover_target;    // drop target under the held item (hold-to-open)...
+        float m_drag_hover_time = 0.0f;               // ...and for how long, reset when the target changes
+        bool m_drag_hover_seen = false;               // a drop target was under the held item this frame
+        static constexpr float k_drag_hold_to_open = 0.70f;   // ImGui's DRAGDROP_HOLD_TO_OPEN_TIMER
         bool m_focused = false;
 
         char m_search_filter[128] = "";
