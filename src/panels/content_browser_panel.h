@@ -29,6 +29,12 @@ namespace Honey {
         void begin_rename(const std::filesystem::path& path);
         void commit_rename(EditorLayer& editor);
         void draw_delete_popup(EditorLayer& editor);
+        // Makes the last item (a folder or breadcrumb) accept a dragged CONTENT_BROWSER_ITEM; the move itself
+        // waits for commit_move after the loop.
+        void move_drop_target(const std::filesystem::path& target_dir);
+        void commit_move(EditorLayer& editor);
+        void draw_background_context_menu(EditorLayer& editor);   // right-click on empty space
+        void create_folder(EditorLayer& editor);                  // "New Folder" (unique) + inline rename
 
         enum class ViewMode {
             Grid = 0,
@@ -50,6 +56,8 @@ namespace Honey {
         bool m_rename_commit_pending = false;    // Enter / click-away: apply after the loop
         std::filesystem::path m_delete_path;     // waiting for confirmation in the popup
         bool m_delete_popup_pending = false;     // OpenPopup at window level (not inside the item's context menu)
+        std::filesystem::path m_move_from;       // item dropped on a folder/breadcrumb, moved after the loop (empty = none)
+        std::filesystem::path m_move_to_dir;     // ...into this folder
         bool m_focused = false;
 
         char m_search_filter[128] = "";

@@ -102,6 +102,12 @@ identity exist and survive renames.
 - 2026-12-05: New names are checked for portability (no separators, `<>:"|?*`, leading dot, trailing dot/space, `.meta`).
 - 2026-12-05: "Equal to or inside a folder" is needed by the registry, the browser and `EditorLayer`, so it goes in a new
   `Honey/utils/path_utils.h` (`PathUtils::is_within`, `PathUtils::rebase`).
+- 2026-12-07: A1.5 split into three chunks: drag-and-drop move + New Folder (A1.5), navigate while dragging (A1.6,
+  required, its own commit), macOS Force Click navigation (A1.7, optional, spike first).
+- 2026-12-07: While a browser item is held, right-click on a folder/breadcrumb navigates into it; hover-to-open
+  (0.7 s) is the backup. Navigation targets are the drop targets.
+- 2026-12-07: New Folder creates "New Folder" (then "New Folder 2", …) immediately and opens the existing inline rename
+  box on it (reuses the portable-name check; Escape keeps the default name). A1.5 and A1.6 driver is `claude`.
 
 ## Chunks
 
@@ -125,20 +131,55 @@ Implemented: `AssetRegistry::rename/move/remove/register_file/is_in_assets` (`as
 Deviations: `PathUtils` (the helper was needed in three places); `is_in_assets` (so Save As outside `Assets/` stays silent); portable-name checks; renaming a plain file into an addressable type registers it; the Delete-key focus guard (or Delete in the browser would also delete the selected entity); the context-menu dedupe ("Open" now disabled for files). The rename field went through two hand-test rounds (see Decisions). About 600 lines, above the chunk guideline, because the registry ops have no caller without the UI.
 Deferred: drag-and-drop move and New Folder → A1.5 (`move` exists; brief updated). Dangling-reference warning on rename → A3. Manifest scene paths not following a rename, and `save_scene_as` not updating `m_scene_filepath` → Found along the way.
 
-### A1.5 — Move by drag and drop, New Folder ⬜
-Driver (suggested): pair
-**Goal:** reorganising `Assets/` in the browser is possible and safe.
-**Touches:** `src/panels/content_browser_panel.cpp`.
-**Shape:** folders (and the breadcrumb/back entry for the parent) become drop targets for
-`CONTENT_BROWSER_ITEM`; dropping calls `AssetRegistry::move` (exists since A1.4, refuses folder-into-itself and
-name collisions). After a successful move call `EditorLayer::on_asset_relocated(from, to)` so the open scene follows,
-and gate it with `ContentBrowserPanel::why_cant_modify` (edit mode only), like Rename. The payload is
-asset-relative: resolve it with `AssetPaths::resolve` first. Context menu on empty space: New Folder, which needs
-no registry call (folders have no meta) but must use `PathUtils::is_portable_name`.
-**Edge cases:** dropping a folder into itself or a descendant; name collision at the target.
-**Done when:** drag a model into a subfolder and back up a level; reopen; handles unchanged, no orphan or
-duplicate warnings. Milestone close-out: the parent plan's A1 done-when holds on Sandbox and FirstGame;
-CLAUDE.md mentions `.meta` sidecars in the project layout line.
+### A1.5 — Move by drag and drop, New Folder ✅ implemented, hand-tested (commit pending)
+Implemented: `src/panels/content_browser_panel.{h,cpp}`. Every folder item and every breadcrumb segment (including "Assets", which is how an item goes up) accepts `CONTENT_BROWSER_ITEM` through `move_drop_target`. The drop is only recorded (`m_move_from`/`m_move_to_dir`), and `commit_move` applies it after the directory loop: same folder → no-op; then `is_in_assets`, then `why_cant_modify` (checked again at drop time), then `AssetRegistry::move` (errors → toast), then `on_asset_relocated`, and the selection follows `PathUtils::rebase`. Right-clicking empty space opens a menu with New Folder (`draw_background_context_menu`, edit mode only). `create_folder` makes a unique "New Folder"/"New Folder N", clears the search box and opens the inline rename on it. Dropping onto the dragged item itself needs no code: vendored ImGui's `BeginDragDropTarget` refuses source == target.
+Deviations: the helper is `move_drop_target` (the brief said `accept_move_drop`), and the pending move is two members instead of a struct. A pre-existing bug was fixed: breadcrumb segments with the same name (`Assets/a/b/a`) shared an ImGui ID. They're now `PushID(index)`'d, because they became drop targets in this chunk.
+Deferred: navigating while dragging → A1.6. Right-clicking an item's name opens the background menu → Found along the way.
+
+### A1.6 — Navigate while dragging ⬜
+Driver: claude
+**Goal:** while holding a `CONTENT_BROWSER_ITEM`, the user can open folders and go up without letting go, so a move can
+reach any folder in one drag.
+**Touches:** `src/panels/content_browser_panel.{h,cpp}`.
+**Shape:**
+- Navigation targets = the A1.5 drop targets (folder items + breadcrumb segments). While a payload hovers one:
+  **right-click** navigates into it (acts as the left-click the held button can't give); **hover-to-open** after
+  0.7 s (ImGui's own `DRAGDROP_HOLD_TO_OPEN_TIMER`) is the backup. Timer tracked per target path and reset on every
+  navigation, so the item that lands under the cursor doesn't auto-open in a chain.
+- Navigation is deferred to after the loop (`m_pending_navigation`), clears the search filter like a normal open.
+- Verified in vendored ImGui 1.92.6 (`imgui.cpp:6178`): the payload survives after its source item scrolls out of view,
+  as long as the button is held and `PayloadAutoExpire` isn't set. But the drag tooltip is drawn by the source, so
+  once the source folder is left the panel draws its own tooltip from the payload.
+- The item context menu must not open from that right-click: suppress `BeginPopupContextItem`/`ContextWindow` while a
+  browser payload is active (after leaving the source folder ImGui clears the active id, so items hover normally).
+**Edge cases:** right-click on the dragged folder itself (don't navigate into what's being moved); dropping onto a
+breadcrumb after navigating; releasing over empty space in a new folder = no move (drops only land on targets);
+drag cancelled outside the panel; the scene hierarchy/viewport still accept the payload after navigation.
+**Done when:** pick up a model at `Assets/models/Box/`, right-click "Assets", hover-open `prefabs/`, drop on a folder
+there; repeat with right-click only; the open scene follows if it was moved.
+
+### A1.7 — macOS Force Click navigates while dragging ⬜ (optional)
+Driver: claude
+**Goal:** on a Force Touch trackpad, a deep click during a drag acts like A1.6's right-click (holding a click and
+right-clicking at once isn't practical on a trackpad).
+**Touches (expected):** new `Honey/engine/src/platform/macos/macos_force_click.mm` (Obj-C++, like
+`macos_file_dialog_bridge.mm`), `macos_window.cpp`, `events/mouse_event.h`, engine CMake (macOS sources),
+`editor_layer.cpp` → panel.
+**Shape:** GLFW has no pressure API (none in `glfw/src/cocoa_window.m`), so, from the AppKit SDK headers
+(`NSEvent.h`, `NSPressureConfiguration.h`):
+- The default behaviour, `NSPressureBehaviorPrimaryDeepClick`, says *"stage 2 is disabled once dragging starts"*. The fix is
+  `NSPressureBehaviorPrimaryDeepDrag` (10.10.3+): *"Toggle between stages 1 and 2 until mouse up"*, with an actuation
+  (haptic) on 1→2. Set it once on GLFW's content view: `view.pressureConfiguration = [[NSPressureConfiguration alloc]
+  initWithPressureBehavior:NSPressureBehaviorPrimaryDeepDrag]` (10.11+). The view property applies before mouse-down;
+  `-[NSPressureConfiguration set]` during a drag can come too late.
+- `glfwGetCocoaWindow` + `NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskPressure`. A rising edge to
+  `event.stage == 2` emits a new cross-platform `MouseForceClickEvent` through the window's event callback (other
+  platforms never emit it). The editor forwards it to the content browser, which treats it as the A1.6 navigate press.
+- GLFW's view implements no Look Up / `quickLookWithEvent:`, so no system Force Click action should compete. Confirm by hand.
+**Done when:** on a MacBook trackpad, drag an item, deep-press over a folder → it opens.
+
+**Milestone close-out (after A1.5–A1.6, A1.7 optional):** the parent plan's A1 done-when holds on Sandbox and
+FirstGame; CLAUDE.md mentions `.meta` sidecars in the project layout line.
 
 ## Found along the way
 - Files added/moved/deleted **outside** the editor while a project is open aren't seen until reopen. → A8
@@ -178,5 +219,8 @@ CLAUDE.md mentions `.meta` sidecars in the project layout line.
 - Rename gives no "references will break" warning (Delete does). Hand-testing A1.4 confirmed it: renaming
   `Lantern_01_4k.gltf` left `main.hns` with a missing-asset report (the path is kept on the component, so saving
   doesn't lose it). → A3: the reference index should drive a warning for rename/move as well as delete.
+- A right-click on an item's name label (`TextWrapped`, no ImGui ID) opens the content browser's background menu
+  (New Folder), not the item menu: `ImGuiPopupFlags_NoOpenOverItems` only sees the icon button. Harmless. → revisit in
+  A1.6, which changes right-click handling during drags anyway.
 - `editor_layer.cpp` includes `hnpch.h` after nine other headers (pre-existing; CLAUDE.md says PCH first). → the
   clang-format/includes chore above.

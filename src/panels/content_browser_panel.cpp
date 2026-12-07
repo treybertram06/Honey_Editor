@@ -84,6 +84,8 @@ namespace Honey {
             m_rename_commit_pending = false;
             m_delete_path.clear();
             m_delete_popup_pending = false;
+            m_move_from.clear();
+            m_move_to_dir.clear();
         }
         if (m_root.empty()) {
             ImGui::TextDisabled("No project open.");
@@ -103,26 +105,29 @@ namespace Honey {
             ImGui::TextUnformatted("Path: ");
             ImGui::SameLine();
 
-            // Root "assets" segment
+            // Root "assets" segment. Every segment is also a drop target: it's how a dragged item goes up.
             if (ImGui::SmallButton("Assets")) {
                 m_current_directory = AssetPaths::asset_root();
                 memset(m_search_filter, 0, sizeof(m_search_filter));
             }
+            move_drop_target(AssetPaths::asset_root());
 
             std::filesystem::path temp_path = AssetPaths::asset_root();
+            int segment_index = 0;
             for (const auto& part : relative) {
                 ImGui::SameLine();
                 ImGui::TextUnformatted("/");
                 ImGui::SameLine();
 
+                temp_path /= part;
                 const std::string label = part.string();
+                ImGui::PushID(segment_index++);   // Assets/a/b/a: two "a" segments must be distinct buttons/targets
                 if (ImGui::SmallButton(label.c_str())) {
-                    temp_path /= part;
                     m_current_directory = temp_path;
                     memset(m_search_filter, 0, sizeof(m_search_filter));
-                } else {
-                    temp_path /= part;
                 }
+                move_drop_target(temp_path);
+                ImGui::PopID();
             }
 
             ImGui::SameLine();
@@ -229,6 +234,8 @@ namespace Honey {
                 ImGui::TextUnformatted(path_str.c_str());
                 ImGui::EndDragDropSource();
             }
+            if (is_directory)
+                move_drop_target(path);
 
             ImGui::PopStyleColor();
 
@@ -253,6 +260,9 @@ namespace Honey {
         // Disk changes happen here, after the directory iterator is done.
         if (m_rename_commit_pending)
             commit_rename(editor);
+        if (!m_move_from.empty())
+            commit_move(editor);
+        draw_background_context_menu(editor);
         std::error_code rename_ec;
         if (!m_renaming_path.empty() && !std::filesystem::exists(m_renaming_path, rename_ec))
             m_renaming_path.clear();   // gone (deleted outside the editor)
@@ -459,6 +469,84 @@ namespace Honey {
         }
         ImGui::SetItemDefaultFocus();   // Enter cancels; deleting takes a deliberate click
         ImGui::EndPopup();
+    }
+
+    void ContentBrowserPanel::move_drop_target(const std::filesystem::path& target_dir) {
+        if (!ImGui::BeginDragDropTarget())
+            return;
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
+            // The payload is asset-relative (see the drag source in on_imgui_render).
+            m_move_from = AssetPaths::resolve(static_cast<const char*>(payload->Data));
+            m_move_to_dir = target_dir;
+        }
+        ImGui::EndDragDropTarget();
+    }
+
+    void ContentBrowserPanel::commit_move(EditorLayer& editor) {
+        const std::filesystem::path from = PathUtils::normalized(m_move_from);
+        const std::filesystem::path to_dir = PathUtils::normalized(m_move_to_dir);
+        m_move_from.clear();
+        m_move_to_dir.clear();
+        if (from.empty() || PathUtils::normalized(from.parent_path()) == to_dir)
+            return;   // dropped on the folder it's already in
+
+        if (!AssetRegistry::is_in_assets(from)) {
+            editor.m_notification_center.push_toast(UI::ToastType::Warning, "Can't move",
+                                                    "Only items inside Assets/ can be moved here.");
+            return;
+        }
+        // Re-checked: play mode may have started while the item was being dragged.
+        if (const std::string why = why_cant_modify(editor, from, false); !why.empty()) {
+            editor.m_notification_center.push_toast(UI::ToastType::Warning, "Can't move", why);
+            return;
+        }
+        std::string error;
+        if (!AssetRegistry::move(from, to_dir, error)) {
+            editor.m_notification_center.push_toast(UI::ToastType::Error, "Couldn't move", error, 6.0f);
+            return;
+        }
+        const std::filesystem::path to = to_dir / from.filename();
+        editor.on_asset_relocated(from, to);
+        if (PathUtils::is_within(m_selected_path, from))
+            m_selected_path = PathUtils::rebase(m_selected_path, from, to);
+        if (PathUtils::is_within(m_renaming_path, from))
+            m_renaming_path.clear();   // its field was in the folder we left
+    }
+
+    void ContentBrowserPanel::draw_background_context_menu(EditorLayer& editor) {
+        if (!ImGui::BeginPopupContextWindow("##content_browser_background",
+                                            ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems))
+            return;
+
+        const std::string why_not = why_cant_modify(editor, m_current_directory, false);
+        if (ImGui::MenuItem("New Folder", nullptr, false, why_not.empty()))
+            create_folder(editor);
+        if (!why_not.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", why_not.c_str());
+
+        ImGui::EndPopup();
+    }
+
+    void ContentBrowserPanel::create_folder(EditorLayer& editor) {
+        // Folders have no .meta, so this needs no registry call; the name is checked by the rename that follows.
+        std::error_code ec;
+        std::filesystem::path folder = m_current_directory / "New Folder";
+        for (int n = 2; std::filesystem::exists(folder, ec) || ec; ++n) {
+            if (ec || n > 999) {
+                editor.m_notification_center.push_toast(UI::ToastType::Error, "Couldn't create folder",
+                                                        ec ? ec.message() : "Too many folders named 'New Folder'",
+                                                        6.0f);
+                return;
+            }
+            folder = m_current_directory / ("New Folder " + std::to_string(n));
+        }
+        if (!std::filesystem::create_directory(folder, ec)) {
+            editor.m_notification_center.push_toast(UI::ToastType::Error, "Couldn't create folder",
+                                                    ec ? ec.message() : "It already exists", 6.0f);
+            return;
+        }
+        memset(m_search_filter, 0, sizeof(m_search_filter));   // the rename field has to be on screen
+        begin_rename(folder);
     }
 
     Ref<Texture2D> ContentBrowserPanel::get_icon_for_extension(const std::string& path) {
