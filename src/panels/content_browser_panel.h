@@ -30,9 +30,10 @@ namespace Honey {
         void commit_rename(EditorLayer& editor);
         void draw_delete_popup(EditorLayer& editor);
         // Makes the last item (a folder or breadcrumb) accept a dragged CONTENT_BROWSER_ITEM; the move itself
-        // waits for commit_move after the loop. While the item is held over it, a right-click or holding still
-        // for k_drag_hold_to_open opens target_dir (m_pending_navigation, applied after the loop), unless
-        // `navigable` is false (the empty-space target: it overlaps every item and must not steal their timer).
+        // waits for commit_move after the loop. While the item is held over it, a right-click, a trackpad deep
+        // click or holding still for k_drag_hold_to_open opens target_dir (m_pending_navigation, applied after the
+        // loop), unless `navigable` is false (the empty-space target: it overlaps every item and must not steal
+        // their timer).
         void move_drop_target(const std::filesystem::path& target_dir, bool navigable = true);
         void commit_move(EditorLayer& editor);
         static bool is_dragging_item();   // a CONTENT_BROWSER_ITEM payload is being held
@@ -66,7 +67,7 @@ namespace Honey {
         std::filesystem::path m_drag_hover_target;    // drop target under the held item (hold-to-open)...
         float m_drag_hover_time = 0.0f;               // ...and for how long, reset when the target changes
         bool m_drag_hover_seen = false;               // a drop target was under the held item this frame
-        static constexpr float k_drag_hold_to_open = 0.70f;   // ImGui's DRAGDROP_HOLD_TO_OPEN_TIMER
+        static constexpr float k_drag_hold_to_open = 1.50f;   // ImGui's DRAGDROP_HOLD_TO_OPEN_TIMER
         bool m_focused = false;
 
         char m_search_filter[128] = "";

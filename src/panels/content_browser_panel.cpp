@@ -525,8 +525,13 @@ namespace Honey {
                 AssetPaths::resolve(static_cast<const char*>(ImGui::GetDragDropPayload()->Data));
             const bool can_open = !PathUtils::is_within(target_dir, held) &&
                                   PathUtils::normalized(target_dir) != PathUtils::normalized(m_current_directory);
-            if (can_open && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || m_drag_hover_time >= k_drag_hold_to_open))
+            const bool deep_click = Input::is_mouse_deep_clicked();   // macOS trackpad push; false elsewhere
+            if (can_open && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || deep_click ||
+                             m_drag_hover_time >= k_drag_hold_to_open)) {
                 m_pending_navigation = target_dir;
+                if (deep_click)
+                    Application::get().get_window().haptic_tick();
+            }
         }
 
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
