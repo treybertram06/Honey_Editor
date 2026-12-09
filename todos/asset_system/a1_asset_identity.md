@@ -1,6 +1,6 @@
 # A1 — Asset identity
 
-Parent: `asset_system.md` → A1. Status: 🔨 (chunks below). Workflow: `todos/WORKFLOW.md`.
+Parent: `asset_system.md` → A1. Status: ✅ (closed 2026-12-08; tested on Linux and macOS). Workflow: `todos/WORKFLOW.md`.
 
 Goal: every asset in a project's `Assets/` has a stable `AssetHandle` stored in a `.meta` beside it, an
 `AssetRegistry` maps handle ↔ path for the open project, and file operations in the editor keep the
@@ -154,69 +154,37 @@ Implemented: `src/panels/content_browser_panel.{h,cpp}`. While a `CONTENT_BROWSE
 Deviations: empty-space drop added at the user's request; the brief said release over empty space = no move (Decisions, 2026-12-07). Items now `PushID` by asset-relative path. Before, a same-named folder reached by navigating shared the dragged item's ID, and ImGui refused it as a target. `commit_move` moved from inside the results child to after it, so a drop on empty space is applied the same frame.
 Deferred: macOS Force Click as the navigate press → A1.7. Right-clicking an item's name label still opens the background menu → `short_todos.md` (Found along the way).
 
-### A1.7 — Pressure push navigates while dragging (macOS trackpad) ✅ (optional; hand-tested, engine commit 4101852)
-Driver: claude
-**Goal:** on a Force Touch trackpad, a quick push while holding a browser item over a folder/breadcrumb acts like A1.6's
-right-click. Detected from a *rise* in pressure, not an absolute threshold (Decisions, 2026-12-07).
-**Spike findings (2026-12-07, two logging runs, `macos_pressure_spike.mm`):**
-- `-[NSPressureConfiguration set]` called on the first frame of the ImGui drag takes effect (`pressureBehavior` on the
-  following `NSEventTypePressure` events changes from 5 to the requested mode, ~1 frame later). AppKit resets it on mouse up.
-- `NSEventTypePressure` events arrive at ~125 Hz the whole time the finger is down, cursor still or moving. Drag events'
-  `pressure` is always 1.0: only pressure events are useful.
-- `PrimaryGeneric`: crisp signal. Natural resting pressure while dragging ~0.03–0.15; a natural push rises to 0.7–1.0 in
-  0.2–0.3 s. Clipped at 1.0 (scale ceiling, not the sensor's: stage 2 shows more force exists). A deliberately heavy hold
-  (~0.7) leaves only ~0.3 headroom.
-- Default (`PrimaryDeepClick`, stage 2 disabled in drags): heavily smoothed, pushes blur. `PrimaryDeepDrag`: every natural
-  push crosses into stage 2 with the system haptic (user felt it); that's an absolute threshold and its tick wouldn't
-  line up with our detector, so not used. `PrimaryAccelerator`: same as Generic, no advantage.
-- Picking the item up has its own spike (the click, 0.5–0.9 in the first ~0.4 s), and switching mode makes the value jump.
-**Detector (simulated on the logs: exactly one fire per push, 60–80 ms after it starts, no false fires; 0.2/100 ms,
-0.25/150 ms and 0.3/200 ms all work):** ignore samples until the event reports Generic (reset on any other behaviour).
-Start **disarmed**; arm once pressure falls ≥ 0.1 below its peak so far (this skips the pick-up spike and the mode-switch
-jump). Armed: fire when `p − min(p over the last 150 ms) ≥ 0.25`, then disarm with peak = p (re-arms after a 0.1 drop).
-**Touches:** new `Honey/engine/src/platform/macos/macos_trackpad.mm` (replaces the spike; `SKIP_PRECOMPILE_HEADERS`, manual
-retain/release like `macos_file_dialog_bridge.mm`), `macos_window.{h,cpp}`, `events/mouse_event.h` + `events/event.h`
-(new `EventType`), `window.h` (virtuals, no-op default), engine `CMakeLists.txt`, `editor_layer.cpp` (forward to the panel),
-`content_browser_panel.{h,cpp}`.
-**Shape:**
-- Engine: `MousePressureEvent(float pressure, bool tracking)` (`tracking` = the event's behaviour is the requested one).
-  Category `event_category_input` only, **not** mouse: `ImGuiLayer::on_event` marks mouse events handled while
-  `WantCaptureMouse`, which is always true during a browser drag. Emitted from a local `NSEventMaskPressure` monitor
-  installed in `MacOSWindow::init` (removed in `shutdown`) through the window's event callback; it covers ImGui's
-  extra viewport windows too, since the monitor is app-wide. `Window::begin_pressure_tracking()` (the `set`) and
-  `Window::haptic_tick()` (`NSHapticFeedbackManager defaultPerformer`, plays the trackpad's strong click through private MultitouchSupport, falling back to `NSHapticFeedbackPatternLevelChange`; see Decisions 2026-12-07), no-op
-  elsewhere. Linux/Windows never emit the event.
-- Editor: `EditorLayer::on_event` dispatches `MousePressureEvent` to `ContentBrowserPanel::on_pressure(...)`. The
-  panel calls `begin_pressure_tracking()` on the rising edge of `is_dragging_item()`, runs the detector on samples
-  (reset when no item is held), and a fire sets a flag that `move_drop_target` treats like the right-click (same
-  `can_open` rules), then plays `haptic_tick()`. The flag is cleared at the end of every `on_imgui_render` so a stale
-  push never fires later. Detector constants as `static constexpr` beside `k_drag_hold_to_open`.
-- Cleanup: delete `macos_pressure_spike.mm` and every `A1.7 SPIKE` line (CMake, `macos_window.cpp`,
-  `content_browser_panel.cpp`); set `k_drag_hold_to_open` back to 0.70 (user raised it to 99.70 for the spike).
-**Open:** none. Our own haptic tick on fire: yes (user, 2026-12-07).
-**Implemented, hand-tested:** engine `platform/macos/macos_trackpad.{h,mm}` (`MacOSTrackpad::install/remove/
-haptic_tick`; the spike file is deleted). The `.mm` owns everything pressure-related: an app-wide local monitor
-(left down / left dragged / pressure) switches each press to `PrimaryGeneric` on its first drag event, feeds Generic
-samples (NSEvent timestamps) to `DeepClickDetector`, and calls back on a fire. `MacOSWindow` turns the callback into
-`MouseDeepClickEvent` (`EventType::mouse_deep_click`, input category only) and also records it for
-`Input::is_mouse_deep_clicked()`, the polling form like `ImGui::IsMouseClicked` (`MacOSTrackpad::new_frame()` clears it
-right before `glfwPollEvents`, so it holds for the whole next frame; Linux/Windows return false). `Window::haptic_tick()`
-(no-op default) plays the private strong click, or `NSHapticFeedbackPatternLevelChange` if that fails (Decisions,
-2026-12-07); the engine links IOKit on macOS. Editor: only `move_drop_target` changed: `Input::is_mouse_deep_clicked()`
-sits beside the right-click check (same `can_open` rules), and plays `haptic_tick()` when it opens a folder. No panel
-state, and `EditorLayer` doesn't handle the event (nothing listens to it yet).
-All `A1.7 SPIKE` lines are removed and `k_drag_hold_to_open` is back to 0.70.
-Deviations: the shape above changed after the first hand test (user: no macOS-specific state in the panel). The
-detector lives in the platform `.mm`, not the panel; the panel polls `Input::is_mouse_deep_clicked()` (user: keep it
-consistent with how the editor reads input) instead of handling raw `MousePressureEvent` samples; `Window::begin_pressure_tracking()` is gone because the platform switches *every* left
-drag to Generic (the default behaviour has no deep click once a drag starts, so nothing is lost). So a deep click
-event can fire during any left drag; only the content browser listens. The tick plays only when a deep click actually
-opens a folder. The haptic is private API rather than `NSHapticFeedbackPatternGeneric` (too weak).
-**Done when:** on a MacBook trackpad, drag an item, rest over a folder, push → it opens with a tick, once per push. A
-heavy steady hold doesn't open anything. Hold-to-open and right-click still work. Pick-up never fires.
+### A1.7 — Deep click navigates while dragging (macOS trackpad) ✅ (optional; hand-tested, engine 4101852, outer 161ec5f)
+Implemented: engine `platform/macos/macos_trackpad.{h,mm}` (`MacOSTrackpad::install/remove/new_frame/haptic_tick`,
+`SKIP_PRECOMPILE_HEADERS`, manual retain/release). An app-wide local monitor (left down / left dragged / pressure) switches
+each left press to `PrimaryGeneric` on its first drag event (`-[NSPressureConfiguration set]`, AppKit resets it on mouse
+up) and feeds Generic samples (NSEvent timestamps) to `DeepClickDetector`: starts disarmed, arms once pressure falls 0.1
+below its peak (skips the pick-up click and the mode-switch jump), fires when `p − min(last 150 ms) ≥ 0.25`, then
+disarms. `MacOSWindow` installs/removes the monitor, turns a fire into `MouseDeepClickEvent`
+(`EventType::mouse_deep_click`, input category only, so `ImGuiLayer` doesn't swallow it while `WantCaptureMouse`), and
+records it for `Input::is_mouse_deep_clicked()` (true for the whole next frame; `new_frame()` clears it before
+`glfwPollEvents`; always false on Linux/Windows). `Window::haptic_tick()` (no-op default) plays the trackpad's strong
+click through private MultitouchSupport, falling back to `NSHapticFeedbackPatternLevelChange`; the engine links IOKit on
+macOS. Editor: only `move_drop_target` changed: the deep click sits beside the right-click check (same `can_open` rules)
+and plays `haptic_tick()` when it opens a folder. The spike file and every `A1.7 SPIKE` line are gone;
+`k_drag_hold_to_open` is back to 0.70.
+Deviations: after the first hand test the detector moved from the panel into the platform `.mm` (user: no macOS state
+in the panel), and the panel polls `Input::is_mouse_deep_clicked()` instead of handling raw `MousePressureEvent` samples
+(user: match how the editor reads input). `Window::begin_pressure_tracking()` was dropped: the platform switches *every*
+left drag to Generic (the default behaviour has no deep click once a drag starts, so nothing is lost), so a deep click
+can fire during any left drag and only the content browser listens. `EditorLayer` doesn't handle the event. Private
+haptic API instead of `NSHapticFeedbackPatternGeneric` (too weak; Decisions 2026-12-07).
+Deferred: nothing.
+Spike findings kept for reference (2026-12-07, two logging runs): pressure events arrive at ~125 Hz while the finger is
+down (drag events' `pressure` is always 1.0); in `PrimaryGeneric` resting drag pressure is ~0.03–0.15 and a natural push
+reaches 0.7–1.0 in 0.2–0.3 s, clipped at 1.0; the default `PrimaryDeepClick` is heavily smoothed, `PrimaryDeepDrag`
+fires the system stage 2 on every push (absolute threshold, not used), `PrimaryAccelerator` is the same as Generic.
+Thresholds 0.2/100 ms, 0.25/150 ms and 0.3/200 ms all gave exactly one fire per push 60–80 ms after it starts with no
+false fires when simulated on the logs.
 
-**Milestone close-out (after A1.5–A1.6, A1.7 optional):** the parent plan's A1 done-when holds on Sandbox and
-FirstGame; CLAUDE.md mentions `.meta` sidecars in the project layout line.
+**Milestone close-out ✅ (2026-12-08):** the parent plan's A1 done-when holds on Sandbox and FirstGame (every
+addressable file has a `.meta`; tested on Linux and macOS); CLAUDE.md mentions `.meta` sidecars in the project layout
+line.
 
 ## Found along the way
 - Files added/moved/deleted **outside** the editor while a project is open aren't seen until reopen. → A8
@@ -247,15 +215,15 @@ FirstGame; CLAUDE.md mentions `.meta` sidecars in the project layout line.
   writes to the *old* file again. Pre-existing, not caused by A1.4. → `short_todos.md`.
 - Renaming/moving a scene listed in the `.honeyproj` (`StartScene`, `Scenes:`) leaves the manifest pointing at the old
   path: the project then can't find its start scene. Same class as every other dangling reference until A3/A5, but the
-  manifest is the most painful one. → A3 (reference index), or a small follow-up that rewrites manifest paths in
-  `EditorLayer::on_asset_relocated`.
+  manifest is the most painful one. → A3 (added to its bullet list in `asset_system.md`; can be pulled forward as a
+  small fix in `EditorLayer::on_asset_relocated`).
 - `has_parent_segment` in `asset_paths.cpp:88` is a file-local path helper that belongs in the new `PathUtils`.
   → the helpers chore above.
 - Before A1.4, the global Delete key deleted the selected entity even with the content browser focused; A1.4 adds a
   focus check for the browser only. Other panels with text-free focus still forward Delete. → leave unless it bites.
 - Rename gives no "references will break" warning (Delete does). Hand-testing A1.4 confirmed it: renaming
   `Lantern_01_4k.gltf` left `main.hns` with a missing-asset report (the path is kept on the component, so saving
-  doesn't lose it). → A3: the reference index should drive a warning for rename/move as well as delete.
+  doesn't lose it). → A3 (added to its bullet list): the reference index should drive a warning for rename/move as well as delete.
 - A right-click on an item's name label (`TextWrapped`, no ImGui ID) opens the content browser's background menu
   (New Folder), not the item menu: `ImGuiPopupFlags_NoOpenOverItems` only sees the icon button. Harmless. A1.6 only
   changed right-click during drags, so this stays. → `short_todos.md`.

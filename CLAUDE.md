@@ -18,7 +18,7 @@ Can run from any working directory. Games are **projects**: portable folders any
 Three tiers of content, never mixed:
 - **Engine content** (shaders, frame graphs, default fonts/textures) in `engine_content/`: `AssetPaths::engine_content_root()` (`--engine-content` → `HONEY_ENGINE_CONTENT` → `<exe dir>/engine_content` → source tree in dev builds), addressed in data with the `engine:` prefix (`engine:fonts/JetBrains_Mono/...`).
 - **Editor resources** (icons, editor defaults) in `resources/`, only through `EditorPaths::resource()`.
-- **Project assets** under the open project's `Assets/` (`AssetPaths::asset_root()`, empty when no project is open), stored asset-relative (`models/Box/Box.gltf`).
+- **Project assets** under the open project's `Assets/` (`AssetPaths::asset_root()`, empty when no project is open), stored asset-relative (`models/Box/Box.gltf`). Every addressable file there (scenes, prefabs, glTF, images, HDRs, audio, fonts) has a `.meta` sidecar beside it holding its stable `AssetHandle` and type; `AssetRegistry` (`Honey/engine/src/Honey/asset/`) scans them on project open. Editor file operations on `Assets/` (rename, move, delete, new files) go through `AssetRegistry` so the `.meta` follows its file; `.meta` files are committed with the project.
 
 Never hardcode an asset location (no `ASSET_ROOT`, `"../assets"` or absolute paths): use `AssetPaths::resolve()`, and `to_portable`/`from_portable` when writing/reading paths in scene/prefab files (asset-relative or `engine:` on disk, absolute in memory). Per-user data (`settings.yaml`, shader/pipeline caches, `editor_prefs.txt`) lives in `AssetPaths::user_data_dir()` (`config/` in dev builds).
 

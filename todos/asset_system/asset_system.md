@@ -232,7 +232,7 @@ Each check is a pure function `(ImportReport, Settings) → {status, finding, se
 
 ## Milestones (in order)
 
-### A1 — Asset identity 🔨 (`a1_asset_identity.md`)
+### A1 — Asset identity ✅ (`a1_asset_identity.md`)
 - `AssetHandle`, `AssetType`, `.meta` read/write (preserving unknown keys), `AssetRegistry` (scan, auto-meta, duplicate-GUID repair, move/rename/remove, shared-lock reads).
 - Wire it into project open/close (`EditorLayer`) and the runtime start (`RuntimeLayer`).
 - Content browser rename/move/delete go through the registry.
@@ -248,7 +248,8 @@ Each check is a pure function `(ImportReport, Settings) → {status, finding, se
 ### A3 — `AssetManager` and reference index
 - `AssetManager` (load states, async load, shared instances, release at scene change, deferred GPU destruction, renderer-shutdown release). Handles resolved per frame by the renderer.
 - Reference index (build on open, update on save).
-- Content-browser delete lists referencing assets.
+- Content-browser delete lists referencing assets; rename/move warn about references too (A1 has no warning for them).
+- Rename/move of a scene listed in the `.honeyproj` (`StartScene`, `Scenes:`) rewrites the manifest path (found in A1.4; until then the project loses its start scene).
 - Done when: two entities sharing a mesh share one GPU allocation; switching scenes releases assets only the old scene used (renderer debug panel memory drops); deleting a referenced asset shows its users; project close leaves nothing loaded.
 
 ### A4 — Cooked formats and cooker
