@@ -238,7 +238,7 @@ Each check is a pure function `(ImportReport, Settings) → {status, finding, se
 - Content browser rename/move/delete go through the registry.
 - Done when: opening Sandbox and FirstGame writes `.meta` for every addressable asset. Renaming/moving in the content browser keeps the `.meta` paired with its file. The editor still starts with no project. Closing a project empties the registry.
 
-### A2 — `MeshBuilder` and built-in primitives (old 1.6 steps 1–2)
+### A2 — `MeshBuilder` and built-in primitives 🔨 (`a2_mesh_builder.md`)
 - Move the file-static helpers in `loaders/gltf_loader.cpp` into `renderer/mesh_builder.{h,cpp}`: `VertexBuild` (L43), `VertexPBR` + pack helpers (L55–118), `generate_tangents` (L653), `build_meshlet_geometry` (L1251), `PrimResult`/`finalize_meshlet_buffers` (L1390, L1475–1572).
 - API: `MeshBuilder::build(name, std::span<const SubmeshGeometry>) -> Ref<Mesh>`, where `SubmeshGeometry = { vertices, indices, Ref<Material> }`. Reuses meshopt + meshlet + `allocate_meshlet_heap_blocks` unchanged. The async glTF path keeps its threading.
 - `renderer/primitive_meshes.{h,cpp}`: cube (24 vertices, hard normals), plane (1×1 on XZ, facing +Y), sphere and cylinder (r = 0.5). Unit size, correct UVs, built lazily and cached, released in renderer shutdown.
@@ -280,7 +280,7 @@ Each check is a pure function `(ImportReport, Settings) → {status, finding, se
 - Done when: importing the Poly Haven lantern (by API, before the UI) produces the files above, flags brass transmission (fixed) and glass BLEND (`CastShadows: false`), and the model prefab drops into a scene correctly. Re-importing gives identical output. Editing `brass.hnmat`, then re-importing, keeps the edit. Renaming a mesh node in the glTF and re-importing keeps its LocalId.
 
 ### A7 — Editor UI
-- Import panel (queue, preview, checklist, settings, presets, batch, keyboard), the Import… button, content browser changes, viewport drop changes, Mesh Renderer inspector, `3D Object` menu, material editor panel.
+- Import panel (queue, preview, checklist, settings, presets, batch, keyboard), the Import… button, content browser changes, viewport drop changes, Mesh Renderer inspector (mesh picker), material editor panel. (The `3D Object` menu moved to A2.4.)
 - Done when: importing five Poly Haven models in one batch with a preset takes a few clicks. Every checklist row links to its setting. Building a textured, tiled 5×3 m stone wall from a primitive and a `.hnmat` needs no file editing.
 
 ### A8 — Re-import and Asset Health

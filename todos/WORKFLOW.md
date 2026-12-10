@@ -108,7 +108,8 @@ Deferred: <what was consciously left for later, and where it went>.
 
 ## Commit messages
 
-Flat bullets, one tight line each, no per-file headers, no AI attribution trailer. Title is the feature
-name, matching history: `Asset system work` + bullets. If both repos change, the engine (`Honey/`)
-commit carries the real bullets and the outer commit says `Updated Honey submodule` plus any
-editor-side bullets.
+Match the user's own history (`git log -4` in both repos). Title line is the feature name (`Asset System`),
+then a bare file header per file or file group (`mesh_builder.h/.cpp`), `- ` bullets in past tense, and
+4-space indented `- ` sub-bullets for detail. No AI attribution trailer. If both repos change, the engine
+(`Honey/`) commit carries the code bullets; the outer commit carries any editor-side files plus an
+`Updated docs` section ending in `- Bumped Honey submodule`.
