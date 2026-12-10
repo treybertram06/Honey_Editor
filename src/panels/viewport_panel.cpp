@@ -25,15 +25,25 @@ namespace Honey {
         Application::get().get_imgui_layer()->block_events(!editor.m_viewport_focused && !editor.m_viewport_hovered);
 
         ImVec2 viewport_panel_size = ImGui::GetContentRegionAvail();
-        if (editor.m_viewport_size != *((glm::vec2*)&viewport_panel_size)) {
-            editor.m_pending_viewport_size   = {viewport_panel_size.x, viewport_panel_size.y};
+        const glm::vec2 panel_size = {viewport_panel_size.x, viewport_panel_size.y};
+        if (editor.m_viewport_size != panel_size) {
+            // Restart the settle timer whenever the target size moves; EditorLayer::on_update
+            // applies the resize once the drag is released (see m_viewport_resize_pending).
+            if (!editor.m_viewport_resize_pending || editor.m_pending_viewport_size != panel_size)
+                editor.m_viewport_resize_settle = 0.0f;
+            editor.m_pending_viewport_size   = panel_size;
             editor.m_viewport_resize_pending = true;
+        } else {
+            // Dragged back to the current size: nothing to apply.
+            editor.m_viewport_resize_pending = false;
         }
 
         ImTextureID imgui_tex_id = editor.m_scene_viewport_renderer.get_imgui_texture_id();
 
+        // Draw at the panel's size, so the last rendered frame stretches to fill the panel while
+        // a resize is still pending instead of leaving a gap or overflowing.
         UI::Image(imgui_tex_id,
-                         ImVec2(editor.m_viewport_size.x, editor.m_viewport_size.y),
+                         viewport_panel_size,
                          ImVec2(0.0f, 0.0f),   // uv0
                          ImVec2(1.0f, 1.0f));  // uv1
 

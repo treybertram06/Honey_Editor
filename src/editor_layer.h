@@ -97,8 +97,15 @@ namespace Honey {
         bool m_viewport_visible = false; // Viewport window is on screen this frame (not collapsed / hidden behind another dock tab)
         bool m_viewport_maximized = false;
 
+        // Viewport resizes are deferred until the user lets go: a resize rebuilds the whole frame
+        // graph, so applying it every frame of a splitter/window drag makes the editor crawl.
+        // Applied once the left mouse button is up and the size has been stable for
+        // k_viewport_resize_settle_seconds (the timer covers OS window-edge drags, which ImGui
+        // never sees as a mouse press).
         bool      m_viewport_resize_pending = false;
         glm::vec2 m_pending_viewport_size   = {0.0f, 0.0f};
+        float     m_viewport_resize_settle  = 0.0f; // seconds since the pending size last changed
+        static constexpr float k_viewport_resize_settle_seconds = 0.1f;
 
         std::filesystem::path m_scene_filepath;
         Ref<Scene> m_active_scene;

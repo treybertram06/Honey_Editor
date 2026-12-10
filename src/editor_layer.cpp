@@ -477,10 +477,17 @@ namespace Honey {
             }
         }
 
-        // Apply any viewport resize that was detected in the previous frame's on_imgui_render.
+        // Apply any viewport resize that was detected in a previous frame's on_imgui_render, but
+        // only once the drag is released and the size has settled (see m_viewport_resize_pending).
         // Done here, before any frame graph recording, so that old framebuffer Vulkan objects
-        // are destroyed before the CB records any render passes against them.
-        if (m_viewport_resize_pending) {
+        // are retired before the CB records any render passes against them.
+        if (m_viewport_resize_pending)
+            m_viewport_resize_settle += ts.get_seconds();
+
+        const bool resize_settled = m_viewport_resize_settle >= k_viewport_resize_settle_seconds &&
+                                    !ImGui::IsMouseDown(ImGuiMouseButton_Left);
+        if (m_viewport_resize_pending && resize_settled &&
+            m_pending_viewport_size.x >= 1.0f && m_pending_viewport_size.y >= 1.0f) {
             m_viewport_resize_pending = false;
             m_viewport_size = m_pending_viewport_size;
             m_scene_viewport_renderer.resize((uint32_t)m_viewport_size.x, (uint32_t)m_viewport_size.y);
