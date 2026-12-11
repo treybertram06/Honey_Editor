@@ -1,6 +1,6 @@
 # TaskSystem task lifetimes (shutdown Vulkan leak)
 
-Status: ⬜ diagnosed, not started. Found 2026-12-10 while fixing the ImGui `RemoveTexture` shutdown segfault.
+Status: ✅ task leak fixed, hand-tested 2026-12-10. Follow-ups in *Found along the way*. Found 2026-12-10 while fixing the ImGui `RemoveTexture` shutdown segfault.
 
 ## Invariants (hold across every step)
 
@@ -68,8 +68,8 @@ Confidence: high. Every other holder of the handle is accounted for (component o
 | `Honey/scene/scene_serializer.cpp:623` | keeps `wait_task` but never waits; leaks too |
 | `Honey/core/engine.cpp:37` | test task, harmless but same leak |
 
-Callers that do `wait()` correctly: `gltf_loader.cpp:666`, `gltf_loader.cpp:1624`. `parallel_for` also returns a handle that
-must be waited (check its callers).
+Callers that do `wait()` correctly: `gltf_loader.cpp:666`, `gltf_loader.cpp:1624`. Both wait on a `parallel_for` handle, and they
+are its only callers. Nothing waits on a `run_async` task.
 
 ### Secondary ordering issue
 
@@ -77,35 +77,54 @@ must be waited (check its callers).
 tasks are owned, anything still held by a task at that point would be released after the device is gone. A final reap of
 completed tasks must happen before `Renderer::shutdown()`.
 
-## Proposed fix (not yet agreed)
+## Decisions
+- 2026-12-10: `run_async` returns `void` and `TaskSystem` owns the task; `parallel_for` becomes `[[nodiscard]]`. No `submit()`
+  (the original proposal): both waiters use `parallel_for`, so nothing would call it. No RAII `TaskHandle`: it changes every
+  call site for no current need.
+- 2026-12-10: no separate reap before backend shutdown. `TaskSystem::shutdown()` itself moves ahead of `Renderer::shutdown()`,
+  since it already waits for all work. A reap built on `wait_for_all()` would hang (next point).
+- 2026-12-10: remove `TaskSystem::wait_for_all()`. It has no callers, and `WaitforAll()` can't return while the background loop
+  is parked in `WaitForNewPinnedTasks()`: enkiTS counts that thread as running, and the loop only exits on a shutdown request.
+- 2026-12-10: driver is `you`.
 
-1. **Split the API by ownership.**
-   - `run_async(fn)` → `void`; `TaskSystem` owns the task.
-   - New `[[nodiscard]] submit(fn) -> TaskHandle` for callers that will `wait()` (the two `gltf_loader` waiters).
-     `[[nodiscard]]` makes the compiler catch a dropped handle so this can't silently regress.
-2. **Reap owned tasks like `run_background` does.** Mutex-guarded `std::vector<Scope<FunctionTaskSet>>`; `pump_main()` deletes
-   the ones reporting `GetIsComplete()`. Captures are then released on the main thread.
-3. **Reap before backend shutdown** in `~Application` (before `Renderer::shutdown()`), and handle still-running tasks at
-   shutdown the way `run_background` does (wait, then drop).
+Rejected:
+- *Clear `fn` at the end of `ExecuteRange`*: still leaks the task object and destroys meshes on a worker thread.
+- *enkiTS completion action that deletes the task*: releases captures on a worker thread; reaping on main fits `run_background`.
 
-Alternatives considered:
-- *Move-only RAII `TaskHandle`* (waits or detaches in its destructor): more general, but changes every call site's semantics.
-  Open question for the user.
-- *Clear `fn` at the end of `ExecuteRange`*: releases captures but still leaks the task object and destroys meshes on a
-  worker thread. Band-aid only.
-- *enkiTS completion action (`ICompletable` dependency) that deletes the task*: the library's own self-delete pattern, but
-  releases captures on a worker thread; reaping on main fits the existing `run_background` design better.
+## Chunk: TaskSystem owns fire-and-forget tasks ✅ implemented, hand-tested
+Implemented: `run_async` returns `void` and hands its task to a mutex-guarded `s_owned_tasks`; `reap_owned_tasks()` (from
+`pump_main()` and `shutdown()`) moves completed tasks out under the lock and destroys them after unlocking (`task_system.h/.cpp`).
+`TaskSystem::shutdown()` runs before `Renderer::shutdown()` (`engine.cpp`). `parallel_for` is `[[nodiscard]]`, `wait_for_all()`
+is gone, and so is the serializer's unused `wait_task`. Quit test with Sandbox: 384 → 4 leaked objects.
+Deviations: none.
+Deferred: the 4 remaining objects (directional shadow pipeline) and the other items in *Found along the way*.
 
-Related cleanup, separate chunk: the `scene_serializer.cpp:623` task sleep-polls in a loop (1 ms sleeps) until the texture
-handle is done, pinning a worker. Under the new API it'd be a plain `run_async`, but the poll itself should become a
-completion callback / `enqueue_main` from the texture loader.
+Keep in mind when changing this code:
+- A task joins `s_owned_tasks` only *after* `AddTaskSetToPipe`: an unlaunched enkiTS task reports complete, so the main thread
+  could delete it before it starts.
+- The lock is never held across `AddTaskSetToPipe` (a full pipe runs the task inline, and it may call `run_async`) or while
+  tasks are destroyed (capture destructors run arbitrary engine code).
 
 ## Open questions
+None left.
 
-1. API shape: `run_async` → `void` + `[[nodiscard]] submit`, or move-only RAII `TaskHandle`?
-2. The 3 `VkShaderModule` + 1 `VkPipeline` in the leak report weren't traced. Re-run the leak check after the task fix; if they
-   remain, they're a separate leak (likely a one-shot pipeline or a cache never cleared on shutdown).
-3. Do any `parallel_for` callers drop their handle?
+## Found along the way
+- The 3 `VkShaderModule` + 1 `VkPipeline` still reported after the task fix (2026-12-10 quit test: 384 → 4 leaked objects) match
+  the directional shadow pipeline (task + mesh + fragment). `Renderer3DShadow::execute_dir_draw` allocates `s_dir` with `new`,
+  and `Renderer3DShadow::shutdown()` deletes only `s_res`, so `s_dir->pipeline_ref` is never released. Found by reading, not
+  traced at runtime. → separate chunk.
+
+The rest are from reading the code; none reproduced.
+- `scene_serializer.cpp:623` sleep-polls until the texture handle is done, pinning a worker. Should be a completion callback.
+  It also captures a raw `SpriteRendererComponent*`, which dangles if the component moves or the scene closes first. On OpenGL
+  the handle is completed by `enqueue_main`, so quitting mid-load can hang shutdown (already true today). → separate chunk.
+- `VulkanBackend::shutdown()` clears `m_initialized` before `stop_upload_thread()` drains the remaining upload jobs, so quitting
+  mid-load runs them against a backend that says it's uninitialized (assert or leak). → separate chunk.
+- `load_gltf_mesh_async` finalizes on the Vulkan upload thread, where a glTF with external image files calls
+  `Texture2D::create_async` → `run_async`. That thread isn't registered with enkiTS, so its thread index is `NO_THREAD_NUM` and
+  `AddTaskSetToPipe` indexes out of bounds. → separate chunk.
+- `parallel_for` with `minBatchSize > 1` calls `func` once per *batch*, not per index, and ignores `begin`. Both callers use
+  `begin = 0` and a batch size of 1, so it's latent; the default of 64 is wrong. → separate chunk.
 
 ## Repro / verification tooling
 
@@ -179,6 +198,8 @@ kill -INT $(pgrep -n -x Honey_Editor)
 ```
 
 (Don't use `handle SIGUSR1 stop noprint`: in gdb `noprint` implies `nostop`.)
+
+(2026-12-10: the 4 objects still reported belong to the shadow pipeline leak in *Found along the way*, not to tasks.)
 
 **Done when:** exiting the editor with Sandbox open (scene with glTF models loaded) produces no `VUID-vkDestroyDevice-device-05137`,
 and the tracker reports 0 live `Mesh` / `VulkanTexture2D` / `VulkanStorageBuffer` at `vkDestroyDevice`.
