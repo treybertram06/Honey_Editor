@@ -174,11 +174,12 @@ cube renders it. The editor still starts with no project and quits with no valid
   were really freed (probably Honey `e119d0b`, not bisected). → fixed in Honey 9586e68: clear the list first
   (`renderer_3d_meshlet.cpp`). Buffers also now retire through `defer_destroy` (`vk_buffer.cpp`): correct for frames in
   flight, but not what fixed the hang.
-- The path tracer's `blas_cache` is keyed by raw `const Submesh*` and only cleared when the path tracer is invalidated.
-  Now that closed scenes really free their meshes, a new submesh at a reused address would pick up the old mesh's BLAS
-  (wrong geometry), and BLASes of closed scenes pile up. Not fixed. → separate bug fix, or A3 with mesh lifetime.
+- The path tracer's `blas_cache` is keyed by raw `const Submesh*` and was only cleared when the path tracer was
+  invalidated, so a new submesh at a reused address got the old mesh's BLAS, and BLASes of closed scenes piled up (3,282
+  entries for a 1,591-instance scene in a captured session). → fixed in Honey 0b8d693 (`evict_dead_blas`).
 - 2026-12-10: pressing play under the path tracer swapped textures around. The texture descriptors were only rewritten when
   the TLAS was recreated, but play copies the scene, which reorders the texture indices without changing the instance
   count. → fixed in Honey 4bb244c (`renderer_3d_pathtracer.cpp`).
-- 2026-12-10: switching from Bistro to Sponza with the path tracer running loses the device. Not investigated. Suspects:
-  the stale `blas_cache` entries above, or the stale texture descriptors just above. → come back to it after the play fix.
+- 2026-12-10: switching between Bistro and Sponza 2-3 times with the path tracer running loses the device. Likely the
+  stale `blas_cache` hits above: the closest-hit shader indexes the new mesh's buffers with the old BLAS's primitive ID,
+  which can read out of bounds through a raw buffer address. → gone with the `blas_cache` fix (Honey 0b8d693).
