@@ -167,7 +167,7 @@ cube renders it. The editor still starts with no project and quits with no valid
   the built-in default material everywhere.
 - `VulkanRendererAPI::free_meshlet_heap_blocks` has no callers, so every mesh leaks its two persistent heap blocks.
   Confirmed 2026-12-10: opening Bistro Exterior twice plus a few smaller scenes in one session asserts with "Resource
-  persistent region overflow". → separate bug fix (pending decision), otherwise A3 with mesh lifetime.
+  persistent region overflow". → fixed in Honey 1430336: `Mesh`'s destructor frees them.
 - 2026-12-10: device lost (Xid 109) when switching scenes, found by the A2.2 hand test but not caused by it: the old loader
   hangs the same way. `flush_meshlet_draws` returned early on a frame with no meshes without clearing `shadow_draw_list`,
   so while the new scene loaded, the shadow passes redrew the old scene's meshes from freed memory. Latent until meshes
