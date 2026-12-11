@@ -31,6 +31,7 @@
 
 #include "Honey/scene/scene_manager.h"
 #include "Honey/ui/game_ui.h"
+#include "Honey/ui/ui_metrics.h"
 #include "Honey/scripting/csharp_script_glue.h"
 
 
@@ -541,7 +542,7 @@ namespace Honey {
 
         ImGuiStyle& style = ImGui::GetStyle();
         float min_window_size = style.WindowMinSize.x;
-        style.WindowMinSize.x = 370.0f;
+        style.WindowMinSize.x = UI::em(20.5f);   // dock panels never narrower than ~20 characters
 
         ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
 
