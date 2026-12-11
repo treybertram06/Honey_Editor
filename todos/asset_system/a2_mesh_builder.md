@@ -75,6 +75,11 @@ each glTF corpus test scene: one screenshot under Full (meshlet), one with `Geom
 - 2026-12-10: A2.2 also merges the two copies of the glTF attribute-reading code (both had to change to `SubmeshGeometry` anyway).
 - 2026-12-10: Classic geometry has been disabled for a while, so it's dropped from the remaining hand tests.
 - 2026-12-10: A glTF with no usable primitives loads as null (= failed) on the flat path, instead of an empty `Mesh`.
+- 2026-12-10: A2.3 driver is `claude`.
+- 2026-12-10: Built-in handles use the reserved range `1…0xFFFF`; `AssetHandle::generate()` never returns anything below `0x10000`.
+- 2026-12-10: Primitives' default material is white, metallic 0, roughness 0.5. Sphere 32×16, cylinder 32 segments.
+- 2026-12-10: A2.3 is hand-tested with a temporary call in `EditorLayer::on_attach` (marked `TEMP A2.3`), removed before its commit.
+  Visual checks happen in A2.4.
 
 ## Chunks
 
@@ -98,39 +103,15 @@ Deviations: `upload` takes `const MeshBuildData&`, not `&&` (the arrays are only
 the worker instead of the upload thread on the async tree path.
 Deferred: none. The hand test also turned up a device loss on scene switch, see Found along the way.
 
-### A2.3 — Built-in handles and primitive meshes ⬜
-Driver: you (suggested: the geometry is worth writing by hand)
-**Goal:** `PrimitiveMeshes::get(BuiltinAssets::cube)` (etc.) returns a cached unit mesh with a shared dielectric default
-material, built on first use and released at renderer shutdown.
-**Touches:** new `asset/builtin_assets.h`; `asset/asset_handle.h`; new `renderer/primitive_meshes.{h,cpp}`;
-`renderer/renderer.cpp` (shutdown); `Honey/engine/CMakeLists.txt`.
-**Shape:**
-- `builtin_assets.h`: `namespace Honey::BuiltinAssets` with `inline constexpr AssetHandle` constants for `cube`,
-  `plane`, `sphere`, `cylinder` and `default_material`, plus `is_builtin(AssetHandle)` and `name(AssetHandle)`
-  (`"engine:primitives/cube"`, for display and logs only).
-- `primitive_meshes.{h,cpp}`: `class PrimitiveMeshes` (static, like `AssetRegistry`): `get(AssetHandle) -> Ref<Mesh>`
-  (null for a non-primitive handle), `default_material()`, `shutdown()`. Each generator fills one `SubmeshGeometry` and
-  calls `MeshBuilder::build`. Main thread only (it uploads).
-  - Cube: 24 vertices, hard normals, each face UV 0–1, side length 1, centred.
-  - Plane: 1×1 on XZ facing +Y, 4 vertices.
-  - Sphere: UV sphere r = 0.5, with a duplicated seam column so U wraps 0→1 and per-ring pole vertices so the poles don't swirl.
-  - Cylinder: r = 0.5, height 1, centred; side and caps don't share vertices (hard edge at the rim), seam duplicated.
-  - Tangents through `MeshBuilder::generate_tangents` (cube and plane could be analytic, but one path is easier to trust).
-  - Counter-clockwise front faces, matching glTF.
-- Default material: base colour white, metallic 0, roughness 0.5, opaque, one shared instance.
-- `Renderer::shutdown()` calls `PrimitiveMeshes::shutdown()` next to `TextureCache::get().clear()`.
-**Edge cases / open questions (ask at chunk start):**
-1. **Handle range.** Recommend built-ins use small fixed values (`1…0xFFFF`) and `AssetHandle::generate()` rerolls
-   anything below `0x10000`, so a project handle can never equal a built-in one, and a built-in is recognisable in a
-   `.hns` by eye. Alternative: random-looking constants (collision odds negligible, but nothing enforces it).
-2. **Segment counts.** Recommend sphere 32 segments × 16 rings and cylinder 32 segments, as `constexpr`s (parameters
-   are out of scope per the plan).
-3. **Roughness of the default material:** 0.5 is the recommendation; 1.0 would match Unreal's grey default better.
-- The cache is touched only on the main thread; a `get` after `shutdown` rebuilds (editor restart without a process exit
-  doesn't happen today, but don't assert on it).
-**Done when:** not reachable from the UI by itself; exercised by A2.4. Builds, and the editor starts and quits cleanly
-with validation layers on (no leaked buffers at shutdown) after calling `get` for every primitive once (temporary call,
-removed before the commit, or merged with A2.4; decide at chunk start).
+### A2.3 — Built-in handles and primitive meshes ✅ implemented, hand-tested (Honey b5517db)
+Implemented: `asset/builtin_assets.h` (fixed handles for `cube`, `plane`, `sphere`, `cylinder`, `default_material`, plus
+`is_builtin` and `name`); `AssetHandle` is `constexpr` and `generate()` stays out of the reserved range below `0x10000`.
+`renderer/primitive_meshes.{h,cpp}`: `PrimitiveMeshes::get` builds each mesh through `MeshBuilder` on first use and caches
+it, `default_material()` is shared by all four, and `Renderer::shutdown()` releases both. Winding, UV direction, seams and
+tangents were checked numerically with a throwaway program; the editor starts and quits cleanly after building all four.
+Deviations: `primitive_meshes.h` forward-declares `SubmeshGeometry` instead of including `mesh_builder.h`, because
+meshoptimizer isn't on the editor target's include path.
+Deferred: how the primitives look on screen → A2.4's hand test.
 
 ### A2.4 — Create and save primitives ⬜
 Driver: you (suggested)
@@ -153,6 +134,10 @@ Driver: you (suggested)
 3. Duplicate entity / prefab: both copy the component, so the handle comes along; prefab save goes through the same serializer.
    Check both in the hand test.
 4. Runtime: `Honey_Runtime` loads the same scene format, so a primitive must render there too (Full only).
+5. One `Ref<Mesh>` is shared by every entity using a primitive. That's safe (`flush_meshlet_draws` groups draws per mesh), as
+   long as per-entity changes go through `material_overrides` and never touch the submesh's material.
+6. Wrong winding only shows in shadows: the meshlet g-buffer, Lite and the path tracer don't cull, the shadow pipelines do
+   (`renderer_3d_shadow.cpp`). So the hand test should include each primitive casting a shadow.
 **Done when:** in Sandbox, create one of each primitive, give them different transforms, and check them under Full
 (meshlet), Lite and the path tracer: correct shading, no seams on the sphere, UVs visible with a textured
 override (or the normal-debug view), sharp cube and cylinder edges. Save, reopen the scene, and they're all there.
@@ -183,3 +168,12 @@ cube renders it. The editor still starts with no project and quits with no valid
 - 2026-12-10: switching between Bistro and Sponza 2-3 times with the path tracer running loses the device. Likely the
   stale `blas_cache` hits above: the closest-hit shader indexes the new mesh's buffers with the old BLAS's primitive ID,
   which can read out of bounds through a raw buffer address. → gone with the `blas_cache` fix (Honey 0b8d693).
+- 2026-12-10: `generate_tangents` gives the wrong bitangent sign. It takes `w` from dP/dV, which points *down* the image
+  because glTF's V does, while glTF normal maps need the bitangent pointing up. So normal maps have their green channel
+  inverted on any mesh without authored tangents. Checked against authored `TANGENT.w`: opposite on ~100% of triangles in
+  WaterBottle, Corset and BarramundiFish. Older than A2 (moved verbatim in A2.1), and invisible on primitives until they can
+  have a normal map (A5). Likely fix: flip the sign of `w`. → its own bug fix commit, before A5; it changes how glTFs without tangents look.
+- 2026-12-10: quitting after the path tracer has run leaks a `VkCommandPool` (`ContextAsyncGraphicsCommandPool`) and a `VkFence`
+  (validation error at `vkDestroyDevice`). Found by the A2.3 hand test, not caused by it: `submit_one_time_on_queue` creates them
+  on first use, and `VulkanContext::destroy()` never destroys them. Only the path tracer's BLAS builds use the graphics pair; the
+  compute pair (frame graph one-time submits) has the same gap. → its own bug fix commit (`vk_context.cpp`).
