@@ -1,6 +1,6 @@
 # A2 — `MeshBuilder` and built-in primitives
 
-Parent: `asset_system.md` → A2. Status: 🔨 (planned 2026-12-08). Workflow: `todos/WORKFLOW.md`.
+Parent: `asset_system.md` → A2. Status: ✅ (planned 2026-12-08, finished 2026-12-10). Workflow: `todos/WORKFLOW.md`.
 
 Goal: mesh construction (vertex packing, tangents, meshopt + meshlets, concatenation into `GlobalMeshletBuffers`,
 GPU upload) lives in one engine class, `MeshBuilder`, that the glTF loader and any code-generated mesh share. On top
@@ -80,6 +80,8 @@ each glTF corpus test scene: one screenshot under Full (meshlet), one with `Geom
 - 2026-12-10: Primitives' default material is white, metallic 0, roughness 0.5. Sphere 32×16, cylinder 32 segments.
 - 2026-12-10: A2.3 is hand-tested with a temporary call in `EditorLayer::on_attach` (marked `TEMP A2.3`), removed before its commit.
   Visual checks happen in A2.4.
+- 2026-12-10: A2.4 driver is `claude`.
+- 2026-12-10: A2.4 adds no inspector label: Mesh Info already shows the mesh name, which is the built-in name (`engine:primitives/cube`).
 
 ## Chunks
 
@@ -113,36 +115,14 @@ Deviations: `primitive_meshes.h` forward-declares `SubmeshGeometry` instead of i
 meshoptimizer isn't on the editor target's include path.
 Deferred: how the primitives look on screen → A2.4's hand test.
 
-### A2.4 — Create and save primitives ⬜
-Driver: you (suggested)
-**Goal:** a user can add a cube/plane/sphere/cylinder to a scene, save, reopen, and get the same primitive back.
-**Touches:** `scene/components.h` (`MeshRendererComponent`); `scene/scene_serializer.cpp`; `src/panels/scene_hierarchy_panel.cpp`
-(create menu + Mesh Renderer inspector).
-**Shape (depends on the open questions):**
-- `MeshRendererComponent` gains `AssetHandle mesh_handle`. Serializer writes `Mesh: <hex>` when it's valid, and on load
-  resolves it through `PrimitiveMeshes::get`. A non-built-in handle logs "mesh assets arrive in A5" and leaves the mesh
-  empty. The path keys stay as they are.
-- Hierarchy: a `3D Object` submenu (Cube / Plane / Sphere / Cylinder) on the window's create menu and the entity context
-  menu. It creates an entity named after the primitive with a `MeshRendererComponent` (mesh + handle), placed at the
-  origin (or under the right-clicked entity as a child).
-- Mesh Renderer inspector shows `engine:primitives/cube` (read-only) for a built-in mesh.
-**Edge cases / open questions (ask at chunk start):**
-1. **Pull the `3D Object` menu forward from A7?** Recommended: it's ~30 lines and the only honest way to hand-test
-   primitives. Without it A2's done-when needs a throwaway debug path. A7 then only adds the inspector mesh picker.
-2. **Write `Mesh: <handle>` now?** Recommended: it is the A5 format anyway (components reference meshes by handle), and
-   without it a saved primitive silently vanishes on reload. A5 widens the resolve step to project meshes; the key doesn't change.
-3. Duplicate entity / prefab: both copy the component, so the handle comes along; prefab save goes through the same serializer.
-   Check both in the hand test.
-4. Runtime: `Honey_Runtime` loads the same scene format, so a primitive must render there too (Full only).
-5. One `Ref<Mesh>` is shared by every entity using a primitive. That's safe (`flush_meshlet_draws` groups draws per mesh), as
-   long as per-entity changes go through `material_overrides` and never touch the submesh's material.
-6. Wrong winding only shows in shadows: the meshlet g-buffer, Lite and the path tracer don't cull, the shadow pipelines do
-   (`renderer_3d_shadow.cpp`). So the hand test should include each primitive casting a shadow.
-**Done when:** in Sandbox, create one of each primitive, give them different transforms, and check them under Full
-(meshlet), Lite and the path tracer: correct shading, no seams on the sphere, UVs visible with a textured
-override (or the normal-debug view), sharp cube and cylinder edges. Save, reopen the scene, and they're all there.
-Duplicate one and turn one into a prefab; both work. `Honey_Runtime --project ~/Desktop/Sandbox` on a scene with a
-cube renders it. The editor still starts with no project and quits with no validation errors.
+### A2.4 — Create and save primitives ✅ implemented, hand-tested (Honey d60ef5a)
+Implemented: `MeshRendererComponent::mesh_handle`, saved as `Mesh: <handle>` and resolved through `PrimitiveMeshes::get` on
+load, ahead of the glTF/path keys (`scene_serializer.cpp`). `3D Object` submenu (Cube / Plane / Sphere / Cylinder) in the
+hierarchy's empty-space and entity context menus (`SceneHierarchyPanel::draw_create_3d_object_menu`). Dropping a glTF on the
+Mesh Renderer clears the handle.
+Deviations: no new inspector label, since Mesh Info already shows the built-in name. A handle that doesn't resolve is a scene
+load issue instead of a log line, and is kept so saving doesn't lose it. A child primitive starts at the world origin, like `Create Child`.
+Deferred: seeing the UVs on screen → A5 (no material override UI yet). Handles to project meshes → A5. Inspector mesh picker → A7.
 
 ## Found along the way
 - `load_gltf_mesh_async` runs its whole CPU build inside the upload job, so a big flat mesh blocks other uploads (see
@@ -172,8 +152,14 @@ cube renders it. The editor still starts with no project and quits with no valid
   because glTF's V does, while glTF normal maps need the bitangent pointing up. So normal maps have their green channel
   inverted on any mesh without authored tangents. Checked against authored `TANGENT.w`: opposite on ~100% of triangles in
   WaterBottle, Corset and BarramundiFish. Older than A2 (moved verbatim in A2.1), and invisible on primitives until they can
-  have a normal map (A5). Likely fix: flip the sign of `w`. → its own bug fix commit, before A5; it changes how glTFs without tangents look.
+  have a normal map (A5). Likely fix: flip the sign of `w`. → its own bug fix commit, before A4 (cooked meshes
+  will store the tangents); it changes how glTFs without tangents look.
 - 2026-12-10: quitting after the path tracer has run leaks a `VkCommandPool` (`ContextAsyncGraphicsCommandPool`) and a `VkFence`
   (validation error at `vkDestroyDevice`). Found by the A2.3 hand test, not caused by it: `submit_one_time_on_queue` creates them
   on first use, and `VulkanContext::destroy()` never destroys them. Only the path tracer's BLAS builds use the graphics pair; the
   compute pair (frame graph one-time submits) has the same gap. → its own bug fix commit (`vk_context.cpp`).
+- 2026-12-10: the Mesh Renderer's `Color` does nothing: it is edited and saved, but no renderer reads it. → A5, decide between
+  a tint and removing it when material overrides get a UI.
+- 2026-12-10: dropping a glTF on the Mesh Renderer of an entity that came from a glTF scene sets `mesh_path` but leaves
+  `gltf_source_path` / `gltf_node_name`, which win on load, so the old mesh comes back after a reload. Read from the code, not
+  reproduced. → A5, when those keys are replaced by mesh handles.

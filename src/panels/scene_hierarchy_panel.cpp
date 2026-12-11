@@ -1,6 +1,7 @@
 #include "scene_hierarchy_panel.h"
 #include "Honey/core/asset_paths.h"
 #include "Honey/asset/asset_registry.h"
+#include "Honey/asset/builtin_assets.h"
 
 #include <type_traits>
 #include <filesystem>
@@ -11,6 +12,7 @@
 #include "glm/gtc/type_ptr.inl"
 #include "Honey/loaders/gltf_loader.h"
 #include "../gltf_entity_builder.h"
+#include "Honey/renderer/primitive_meshes.h"
 #include "Honey/renderer/texture.h"
 #include "Honey/scene/scene_serializer.h"
 #include "Honey/scene/script_registry.h"
@@ -101,6 +103,7 @@ namespace Honey {
             if (ImGui::MenuItem("Create Empty Entity")) {
                 m_context->create_entity("Empty Entity");
             }
+            draw_create_3d_object_menu({});
             ImGui::EndPopup();
         }
 
@@ -165,6 +168,31 @@ namespace Honey {
             m_selection_parent_set.emplace_back(parent);
             populate_selection_parent_set(parent);
         }
+    }
+
+    void SceneHierarchyPanel::draw_create_3d_object_menu(Entity parent) {
+        if (!ImGui::BeginMenu("3D Object"))
+            return;
+
+        static constexpr std::pair<const char*, AssetHandle> primitives[] = {
+            { "Cube",     BuiltinAssets::cube },
+            { "Plane",    BuiltinAssets::plane },
+            { "Sphere",   BuiltinAssets::sphere },
+            { "Cylinder", BuiltinAssets::cylinder },
+        };
+
+        for (const auto& [label, handle] : primitives) {
+            if (!ImGui::MenuItem(label))
+                continue;
+
+            Entity entity = parent.is_valid() ? m_context->create_child_for(parent, label)
+                                              : m_context->create_entity(label);
+            auto& mesh_renderer = entity.add_component<MeshRendererComponent>();
+            mesh_renderer.mesh_handle = handle;
+            mesh_renderer.mesh = PrimitiveMeshes::get(handle);
+            m_selected_entity = entity;
+        }
+        ImGui::EndMenu();
     }
 
     void SceneHierarchyPanel::draw_entity_node(Entity entity) {
@@ -245,6 +273,7 @@ namespace Honey {
                 Entity child = m_context->create_child_for(entity, "Child Entity");
                 m_selected_entity = child;
             }
+            draw_create_3d_object_menu(entity);
 
             if (ImGui::MenuItem("Create Prefab", nullptr, false, AssetPaths::has_project())) {
                 std::string default_path =
@@ -761,6 +790,7 @@ void SceneHierarchyPanel::draw_components(Entity entity) {
 
                         component.async_load_handle = load_gltf_mesh_async(mesh_path.string(), {});
                         component.mesh_path = mesh_path;
+                        component.mesh_handle = {};   // the handle would win over the path on load
                         changed = true;
                     }
                 }

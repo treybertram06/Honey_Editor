@@ -238,7 +238,7 @@ Each check is a pure function `(ImportReport, Settings) → {status, finding, se
 - Content browser rename/move/delete go through the registry.
 - Done when: opening Sandbox and FirstGame writes `.meta` for every addressable asset. Renaming/moving in the content browser keeps the `.meta` paired with its file. The editor still starts with no project. Closing a project empties the registry.
 
-### A2 — `MeshBuilder` and built-in primitives 🔨 (`a2_mesh_builder.md`)
+### A2 — `MeshBuilder` and built-in primitives ✅ (`a2_mesh_builder.md`)
 - Move the file-static helpers in `loaders/gltf_loader.cpp` into `renderer/mesh_builder.{h,cpp}`: `VertexBuild` (L43), `VertexPBR` + pack helpers (L55–118), `generate_tangents` (L653), `build_meshlet_geometry` (L1251), `PrimResult`/`finalize_meshlet_buffers` (L1390, L1475–1572).
 - API: `MeshBuilder::build(name, std::span<const SubmeshGeometry>) -> Ref<Mesh>`, where `SubmeshGeometry = { vertices, indices, Ref<Material> }`. Reuses meshopt + meshlet + `allocate_meshlet_heap_blocks` unchanged. The async glTF path keeps its threading.
 - `renderer/primitive_meshes.{h,cpp}`: cube (24 vertices, hard normals), plane (1×1 on XZ, facing +Y), sphere and cylinder (r = 0.5). Unit size, correct UVs, built lazily and cached, released in renderer shutdown.

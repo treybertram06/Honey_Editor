@@ -39,6 +39,8 @@ namespace Honey {
         std::vector<Entity> m_selection_parent_set;
         UI::NotificationCenter* m_notification_center = nullptr;
 
+        // "3D Object" submenu: creates an entity with a built-in mesh, as a child of `parent` if it's valid.
+        void draw_create_3d_object_menu(Entity parent);
         void draw_entity_node(Entity entity);
         void draw_components(Entity entity);
     };
