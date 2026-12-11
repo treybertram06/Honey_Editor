@@ -39,9 +39,10 @@ project files or `AssetManager` (A3); A5 later makes `MeshRendererComponent` ref
   `PendingMeshletBuffersPayload`, and `finalize_pending_mesh_payload` (L1757) rebuilds the flat indices from a triangle
   prefix sum and creates the GPU buffers on the main thread. Same result, two implementations. "Move the helpers" alone
   leaves this duplication; the natural `MeshBuilder` seam is **CPU build** (thread-safe) + **upload** (main thread).
-- `load_gltf_mesh_async` (the legacy `MeshPath` flat mesh) runs `build_gltf_mesh_from_model` on a worker, so
-  `finalize_meshlet_buffers` creates `StorageBuffer`s and heap blocks **off the main thread**. Only the scene-tree path
-  defers GPU work with `TaskSystem::enqueue_main`.
+- **Upload threads** (corrected 2026-12-10): both async loaders parse on a TaskSystem worker, then hand a finalize job to
+  `VulkanBackend::enqueue_upload_job`, so GPU buffers and heap blocks are created on the **upload thread** (`enqueue_main`
+  is only the non-Vulkan fallback). The flat loader does its whole CPU build in that job too; the tree loader builds on
+  workers first. The sync tree loader (glTF dropped on the hierarchy panel) does everything on the main thread.
 - Packing happens during glTF extraction (`extract_primitive_data`/`_payload` produce `VertexPBR` directly), with
   `generate_tangents` on `VertexBuild` first.
 - **No material = rough white metal.** Raster `build_gpu_material(nullptr)` uses `GPUMaterial` defaults
@@ -70,6 +71,10 @@ each glTF corpus test scene: one screenshot under Full (meshlet), one with `Geom
 - 2026-12-08: A2.1 driver is `claude`.
 - 2026-12-08: The hierarchy `3D Object` submenu moves from A7 into A2.4 (the only honest way to hand-test primitives).
 - 2026-12-08: A2.4 writes `Mesh: <handle>` for built-in meshes now (the A5 format; A5 widens resolution to project meshes).
+- 2026-12-10: A2.2 driver is `claude`.
+- 2026-12-10: A2.2 also merges the two copies of the glTF attribute-reading code (both had to change to `SubmeshGeometry` anyway).
+- 2026-12-10: Classic geometry has been disabled for a while, so it's dropped from the remaining hand tests.
+- 2026-12-10: A glTF with no usable primitives loads as null (= failed) on the flat path, instead of an empty `Mesh`.
 
 ## Chunks
 
@@ -83,35 +88,15 @@ Deviations: the path tracer had two stride literals (lines 841 and 958), not one
 meshoptimizer (needed by `MeshletBuildResult`).
 Deferred: whether `MeshletBuildResult` stays public is an A2.2 call (it is what `build_cpu` will produce per submesh).
 
-### A2.2 — One CPU build + upload path ⬜
-Driver: you (suggested)
-**Goal:** both glTF paths build meshes through `MeshBuilder::build_cpu` + `MeshBuilder::upload`, and the duplicated
-concatenation code is deleted.
-**Touches:** `renderer/mesh_builder.{h,cpp}`; `loaders/gltf_loader.cpp`.
-**Shape:**
-- `struct SubmeshGeometry { std::string name; glm::mat4 transform{1}; std::vector<VertexBuild> vertices; std::vector<uint32_t> indices; Ref<Material> material; }`.
-  The plan's API takes `VertexBuild`, so packing moves out of glTF extraction into the builder.
-- `MeshBuilder::build_cpu(std::string name, std::span<const SubmeshGeometry>) -> MeshBuildData`: pure CPU, safe on any
-  thread. Packs, runs `build_meshlet_geometry` per submesh, concatenates, fills each `MeshletGeometry`'s offsets and flat
-  index range, builds the flat index buffer. `MeshBuildData` = name, per-submesh `{name, transform, material, MeshletGeometry}`,
-  and the six concatenated arrays (this replaces `PendingMeshletBuffersPayload`).
-- `MeshBuilder::upload(MeshBuildData&&) -> Ref<Mesh>`: creates the six `StorageBuffer`s with today's usage flags,
-  calls `allocate_meshlet_heap_blocks` on Vulkan, adds the submeshes. Null when there is nothing to draw.
-- `MeshBuilder::build(name, span) = upload(build_cpu(...))`, the API the plan names.
-- glTF: the sync/legacy path becomes `build_cpu` + `upload` in the same place it runs today (thread unchanged). The
-  scene-tree path calls `build_cpu` on the worker and `upload` inside the existing `enqueue_main` finalize; materials are
-  resolved there as today (`finalize_material_payload`) and assigned to the uploaded submeshes in order.
-- Deleted: `PrimResult`, `finalize_meshlet_buffers`, the concatenation half of `build_pending_mesh_payload_for_gltf_mesh`,
-  the flat-index rebuild in `finalize_pending_mesh_payload`, `PendingMeshletBuffersPayload`.
-**Edge cases / open questions:**
-- A submesh whose meshlet build fails (empty or degenerate) is kept without geometry today in both paths. Keep that
-  (it still gets a `Submesh`, `meshlet_count = 0`) so submesh indices, and therefore material override indices, don't shift.
-- No submesh with meshlets → `meshlet_buffers` stays empty (today's "Skipping empty meshlet buffer payload" warning stays).
-- `build_cpu` must not touch the renderer (no `Renderer::get_api()`), so it stays testable and worker-safe.
-- Today's flat index order (meshlet order, triangle by triangle) must stay identical, or the classic g-buffer and path
-  tracer would see differently ordered triangles. Compare the triangle counts in the log before and after.
-**Done when:** the baseline comparison again (Full, Classic, Lite, path tracer). A scene opened from disk (async tree path)
-and a legacy `MeshPath` mesh (sync path) both render. `gltf_loader.cpp` has one concatenation implementation, in `MeshBuilder`.
+### A2.2 — One CPU build + upload path ✅ implemented, hand-tested (Honey 48ee27b)
+Implemented: `MeshBuilder::build_cpu` (pure CPU, any thread), `upload` (buffers + heap blocks, null when there are no
+submeshes) and `build` (both), with `SubmeshGeometry` in and `MeshBuildData` between. All three glTF paths (async tree,
+sync tree, flat) go through them; `gltf_loader.cpp` has no concatenation code left. One `extract_primitive_geometry`
+replaces the two copies of the attribute reading. `MeshletBuildResult`, `build_meshlet_geometry` and `pack_vertex` are
+private. Old and new CPU output compared byte-identical on Buggy, Sponza, FlightHelmet, Box and Bistro Exterior.
+Deviations: `upload` takes `const MeshBuildData&`, not `&&` (the arrays are only read). The flat index buffer is built on
+the worker instead of the upload thread on the async tree path.
+Deferred: none. The hand test also turned up a device loss on scene switch, see Found along the way.
 
 ### A2.3 — Built-in handles and primitive meshes ⬜
 Driver: you (suggested: the geometry is worth writing by hand)
@@ -169,14 +154,26 @@ Driver: you (suggested)
    Check both in the hand test.
 4. Runtime: `Honey_Runtime` loads the same scene format, so a primitive must render there too (Full only).
 **Done when:** in Sandbox, create one of each primitive, give them different transforms, and check them under Full
-(meshlet and Classic), Lite and the path tracer: correct shading, no seams on the sphere, UVs visible with a textured
+(meshlet), Lite and the path tracer: correct shading, no seams on the sphere, UVs visible with a textured
 override (or the normal-debug view), sharp cube and cylinder edges. Save, reopen the scene, and they're all there.
 Duplicate one and turn one into a prefab; both work. `Honey_Runtime --project ~/Desktop/Sandbox` on a scene with a
 cube renders it. The editor still starts with no project and quits with no validation errors.
 
 ## Found along the way
-- `load_gltf_mesh_async` creates GPU buffers and heap blocks on a worker thread (see Facts). A2 keeps that (no threading
-  changes). → A3, where `AssetManager`'s async load puts every upload on the main thread / upload-job path.
+- `load_gltf_mesh_async` runs its whole CPU build inside the upload job, so a big flat mesh blocks other uploads (see
+  Facts; an earlier note wrongly said it uploads on a TaskSystem worker). A2 keeps that (no threading changes). → A3, where `AssetManager`'s async load puts every upload on the main thread / upload-job path.
 - A mesh with no material renders as a rough white metal (raster and path tracer) and as plain white in Lite. A2
   sidesteps it with an explicit primitive material. → `short_todos.md` if it matters: make the null-material fallback
   the built-in default material everywhere.
+- `VulkanRendererAPI::free_meshlet_heap_blocks` has no callers, so every mesh leaks its two persistent heap blocks.
+  Confirmed 2026-12-10: opening Bistro Exterior twice plus a few smaller scenes in one session asserts with "Resource
+  persistent region overflow". → separate bug fix (pending decision), otherwise A3 with mesh lifetime.
+- 2026-12-10: device lost (Xid 109) when switching scenes, found by the A2.2 hand test but not caused by it: the old loader
+  hangs the same way. `flush_meshlet_draws` returned early on a frame with no meshes without clearing `shadow_draw_list`,
+  so while the new scene loaded, the shadow passes redrew the old scene's meshes from freed memory. Latent until meshes
+  were really freed (probably Honey `e119d0b`, not bisected). → fixed in Honey 9586e68: clear the list first
+  (`renderer_3d_meshlet.cpp`). Buffers also now retire through `defer_destroy` (`vk_buffer.cpp`): correct for frames in
+  flight, but not what fixed the hang.
+- The path tracer's `blas_cache` is keyed by raw `const Submesh*` and only cleared when the path tracer is invalidated.
+  Now that closed scenes really free their meshes, a new submesh at a reused address would pick up the old mesh's BLAS
+  (wrong geometry), and BLASes of closed scenes pile up. Not fixed. → separate bug fix, or A3 with mesh lifetime.
