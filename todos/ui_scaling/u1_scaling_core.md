@@ -20,7 +20,7 @@ Parent: `ui_scaling.md` → U1. Status: 🔨
 
 ## Chunks
 
-### U1.1 — `UI` units + scale owner ✅ implemented, hand-tested
+### U1.1 — `UI` units + scale owner ✅ implemented, hand-tested (commits a500772, 1589fad)
 Implemented: `Honey/ui/ui_metrics.h/.cpp` (`UI::scale/dp/em/metric`, em-based `Metric` table);
 `ImGuiLayer::update_scale()` rebuilds sizes from an unscaled style snapshot whenever the window's content
 scale or `Editor: UIScale` (per user, 0.5–3) changes, checked before every `NewFrame`; dock minimum width
@@ -30,15 +30,14 @@ detection. The snapshot is taken after the backend init, since the GLFW DPI help
 registered for the window (calling it earlier asserted).
 Deferred: icons and the remaining pixel literals, as planned (U1.2–U1.5).
 
-### U1.2 — Toolbar as a fixed bar ⬜
-Driver: claude
-**Goal:** toolbar height and icons come from `Metric::toolbar_button`, not the saved dock height.
-**Touches:** `src/editor_layer.cpp`.
-**Shape:** draw with `ImGui::BeginViewportSideBar(..., ImGuiDir_Up, height, ...)` under the menu bar; remove
-the `##toolbar` docked window.
-**Edge cases:** existing `imgui.ini` still lists `##toolbar` in a dock node — the stale node must collapse
-cleanly (or be handled by U1.3's reset).
-**Done when:** toolbar icons are ~1.5 em at any DPI; resizing docks can't shrink them.
+### U1.2 — Toolbar icon size from the UI scale ✅ implemented, hand-tested
+Implemented: `draw_ui_toolbar()` sizes its buttons from `UI::metric(Metric::toolbar_button)` (shrunk to the
+toolbar's content height so they never clip) with `dp(3)` vertical padding, instead of the dock node's height.
+The menu bar is drawn once, before the dockspace and the dock min-width override.
+Deviations: the brief planned a fixed full-width bar (`BeginViewportSideBar`), then a strip inside the Viewport
+panel; the user prefers the toolbar as a docked window above the viewport, so it stays docked. Its dock node
+keeps a pixel height, but ImGui clamps it to the now-scaled `WindowMinSize`, which fits the icons.
+Deferred: a code-built default layout, to U1.3.
 
 ### U1.3 — `imgui.ini` in user data + Reset Layout ⬜
 Driver: claude
@@ -66,5 +65,7 @@ Driver: claude
 **Done when:** toasts and light/camera icons are proportionate at 2×.
 
 ## Found along the way
+- `ViewportPanel::on_imgui_render` returns early when the image rect is ≤1 px with a gizmo active, skipping
+  `ImGui::End()`/`PopStyleVar()` → `short_todos.md`.
 - `Honey/ui/game_ui.cpp` has its own `s_scale` for runtime game UI — separate concern, not editor
   sizing; revisit if the runtime gets HiDPI complaints.

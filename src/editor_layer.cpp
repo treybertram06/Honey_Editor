@@ -540,6 +540,10 @@ namespace Honey {
             m_quit_requested = false;
         }
 
+        // The menu bar takes a strip off the top of the window and the dockspace fills what's left, so it's
+        // submitted first. Before the min-width override too, so its dropdowns don't inherit it.
+        draw_menu_bar();
+
         ImGuiStyle& style = ImGui::GetStyle();
         float min_window_size = style.WindowMinSize.x;
         style.WindowMinSize.x = UI::em(20.5f);   // dock panels never narrower than ~20 characters
@@ -549,11 +553,9 @@ namespace Honey {
         style.WindowMinSize.x = min_window_size;
 
         if (m_viewport_maximized) {
-            draw_menu_bar();
             m_viewport_panel.on_imgui_render(*this);
             draw_ui_toolbar();
         } else {
-            draw_menu_bar(); // TODO: Spend some time cleaning up how this is handled
             for (EditorPanel* panel : m_panels)
                 if (panel->open())
                     panel->on_imgui_render(*this);
@@ -584,7 +586,9 @@ namespace Honey {
     }
 
     void EditorLayer::draw_ui_toolbar() {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 2));
+        float size = UI::metric(UI::Metric::toolbar_button);
+        const float pad_y = UI::dp(3.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, pad_y));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, ImVec2(0, 0));
 
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
@@ -594,9 +598,10 @@ namespace Honey {
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(button_hovered.x, button_hovered.y, button_hovered.z, 0.5f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(button_active.x, button_active.y, button_active.z, 0.5f));
 
+        // Docked window; the icon size comes from the UI scale, not from the dock node's height.
         ImGui::Begin("##toolbar", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        size = std::max(1.0f, std::min(size, ImGui::GetContentRegionAvail().y));   // shrink to fit a short dock node, never clip
 
-        float size = ImGui::GetWindowHeight() - 4.0f;
         const Ref<Texture2D> play_stop_icon = m_scene_state == SceneState::edit ? m_icon_play : m_icon_stop;
         const Ref<Texture2D> pause_icon = paused ? m_icon_play : m_icon_pause;
         bool in_play = (m_scene_state == SceneState::play || m_scene_state == SceneState::simulate);
