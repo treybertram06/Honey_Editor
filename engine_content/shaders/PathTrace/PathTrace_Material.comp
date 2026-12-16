@@ -295,10 +295,11 @@ void main() {
     // Secondary rays use a high mip bias to reduce texture cache pressure.
     float lod_bias = bounce[path_idx] == 0u ? 0.0 : 4.0;
 
-    vec4 albedo4 = mat.base_color_factor;
+    // Colour textures are uploaded as UNORM, so the sRGB decode happens here. Same curve as the
+    // deferred G-buffer (Renderer3D_MeshletDeferred.glsl). The glTF factors are already linear.
+    vec3 albedo = mat.base_color_factor.rgb;
     if (mat.base_color_tex >= 0)
-        albedo4 *= textureLod(u_textures[nonuniformEXT(mat.base_color_tex)], uv, lod_bias);
-    vec3 albedo = albedo4.rgb;
+        albedo *= pow(textureLod(u_textures[nonuniformEXT(mat.base_color_tex)], uv, lod_bias).rgb, vec3(2.2));
 
     float metalness = mat.metalness;
     float roughness = mat.roughness;
@@ -332,7 +333,7 @@ void main() {
     // ── Emissive ──────────────────────────────────────────────────────────────
     vec3 emissive = mat.emissive_factor.rgb;
     if (mat.emissive_tex >= 0)
-        emissive *= textureLod(u_textures[nonuniformEXT(mat.emissive_tex)], uv, lod_bias).rgb;
+        emissive *= pow(textureLod(u_textures[nonuniformEXT(mat.emissive_tex)], uv, lod_bias).rgb, vec3(2.2));
 
     // ── Direct lighting — build shadow ray list ───────────────────────────────
     // Up to 3 shadow rays: directional + 1 random point light (MIS weighted) + env dome.
