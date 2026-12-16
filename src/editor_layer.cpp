@@ -4,6 +4,7 @@
 #include "Honey/core/game_manifest.h"
 #include "Honey/core/project_template.h"
 #include "Honey/core/asset_paths.h"
+#include "Honey/core/console_commands.h"
 #include "Honey/asset/asset_registry.h"
 #include "Honey/core/task_system.h"
 #include "Honey/utils/path_utils.h"
@@ -43,6 +44,8 @@ namespace Honey {
     }
 
     void EditorLayer::on_attach() {
+        ConsoleCommands::init();
+
         m_icon_play         = Texture2D::create_async(EditorPaths::resource("icons/toolbar/play_button.png").string());
         m_icon_stop         = Texture2D::create_async(EditorPaths::resource("icons/toolbar/stop_button.png").string());
         m_icon_pause        = Texture2D::create_async(EditorPaths::resource("icons/toolbar/pause_button.png").string());
@@ -438,6 +441,8 @@ namespace Honey {
     void EditorLayer::on_detach() {
         HN_CORE_INFO("EditorLayer Detached");
 
+        ConsoleCommands::shutdown();
+
         auto& app = Application::get();
         auto& window = app.get_window();
         auto* ctx = window.get_context();
@@ -452,6 +457,9 @@ namespace Honey {
 
     void EditorLayer::on_update(Timestep ts) {
         HN_PROFILE_FUNCTION();
+
+        // First, while last frame's viewport image and editor state are still untouched.
+        ConsoleCommands::pump();
 
         if (m_deferred_action) {
             auto action = std::move(m_deferred_action);

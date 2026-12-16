@@ -108,13 +108,7 @@ namespace Honey {
                 m_history.erase(m_history.begin());
         }
 
-        ConsoleEntry echo;
-        echo.is_command = true;
-        echo.text = "> " + command;
-        echo.time = std::chrono::system_clock::now();
-        ConsoleBuffer::push(std::move(echo));
-
-        ConsoleCommands::execute(command);
+        ConsoleCommands::submit(command);
     }
 
     int ConsolePanel::input_callback(ImGuiInputTextCallbackData* data) {

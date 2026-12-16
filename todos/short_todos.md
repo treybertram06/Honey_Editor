@@ -31,7 +31,8 @@ quadrant, roughly highest-value first.
   component changes, scene-graph moves, etc.), not just one panel. High payoff for editor
   usability, but touches a lot of surface area — plan it as its own multi-step effort rather than
   a quick add.
-- **Console interface for automation / agentic interaction.** New subsystem (command parsing +
+- **Console interface for automation / agentic interaction.** Planned in
+  `todos/console_commands/console_commands.md`. New subsystem (command parsing +
   binding to editor operations + UI), but high leverage if the goal is scripting the editor or
   driving it from agents — this is the one item here that changes what the editor *can do*, not
   just how it looks or feels.
