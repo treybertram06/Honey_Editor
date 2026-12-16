@@ -1,4 +1,5 @@
 #include "editor_layer.h"
+#include "editor_commands.h"
 #include "editor_paths.h"
 #include "editor_prefs.h"
 #include "Honey/core/game_manifest.h"
@@ -45,6 +46,7 @@ namespace Honey {
 
     void EditorLayer::on_attach() {
         ConsoleCommands::init();
+        EditorCommands::register_all(*this);
 
         m_icon_play         = Texture2D::create_async(EditorPaths::resource("icons/toolbar/play_button.png").string());
         m_icon_stop         = Texture2D::create_async(EditorPaths::resource("icons/toolbar/stop_button.png").string());
@@ -417,12 +419,12 @@ namespace Honey {
         SceneViewportRenderContext context{};
         context.scene = m_active_scene.get();
         context.timestep = ts;
+        if (!m_skip_overlays_this_frame)
+            context.post_scene_overlay_render = [this]() { on_overlay_render(); };
 
         if (m_scene_state == SceneState::play) {
             if (m_active_scene)
                 fill_runtime_camera(context, *m_active_scene, ts);
-
-            context.post_scene_overlay_render = [this]() { on_overlay_render(); };
             return context;
         }
 
@@ -430,7 +432,6 @@ namespace Honey {
         context.projection = m_editor_camera.get_projection_matrix();
         context.camera_position = m_editor_camera.get_position();
         context.camera_exposure = m_editor_camera.get_exposure();
-        context.post_scene_overlay_render = [this]() { on_overlay_render(); };
         return context;
     }
 
@@ -525,6 +526,7 @@ namespace Honey {
 
         if (should_render_scene)
             m_scene_viewport_renderer.render(build_scene_viewport_render_context(ts));
+        m_skip_overlays_this_frame = false;
     }
 
     void EditorLayer::on_imgui_render() {
@@ -1134,6 +1136,11 @@ namespace Honey {
 
     }
 
+
+    std::filesystem::path EditorLayer::captures_dir() {
+        return AssetPaths::has_project() ? AssetPaths::project_root() / "Cache" / "Captures"
+                                         : AssetPaths::user_data_dir() / "captures";
+    }
 
     void EditorLayer::new_scene() {
         m_scene_filepath.clear();

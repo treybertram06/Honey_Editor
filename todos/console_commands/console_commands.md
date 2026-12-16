@@ -53,7 +53,7 @@ top of `EditorLayer::on_update`. The result goes to the console log and to whoev
 3. `device_wait_idle()` first, then copy. The scene may have rendered on a different queue than
    `immediate_submit` uses, so submitting the copy alone doesn't order it after the frame. This costs a
    short hitch per capture, which is fine for a manual or test action.
-4. Force alpha to 255, then encode and write the PNG with `TaskSystem::run_background`. The command completes only
+4. Force alpha to 255, then encode and write the PNG with `TaskSystem::run_async`. The command completes only
    once the file is fully written, so an agent can open it straight away.
 
 The image contains the scene and whatever is drawn into that framebuffer: light/camera icons and collider debug

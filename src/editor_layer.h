@@ -67,6 +67,9 @@ namespace Honey {
         bool refuse_while_guarded(const std::string& action);   // true (and a toast) if a guarded job is running
         void build_scripts_async();                              // dotnet build as a guarded job, then reload
 
+        // Where `capture` saves: the project's Cache/Captures, or the user data folder with no project open.
+        static std::filesystem::path captures_dir();
+
         void new_scene();
         void open_scene();
         void open_scene(const std::filesystem::path& path);
@@ -96,6 +99,7 @@ namespace Honey {
         bool m_viewport_focused = false, m_viewport_hovered = false;
         bool m_viewport_visible = false; // Viewport window is on screen this frame (not collapsed / hidden behind another dock tab)
         bool m_viewport_maximized = false;
+        bool m_skip_overlays_this_frame = false; // `capture --clean`: no icons or debug shapes in the next render
 
         // Viewport resizes are deferred until the user lets go: a resize rebuilds the whole frame
         // graph, so applying it every frame of a splitter/window drag makes the editor crawl.
@@ -144,6 +148,7 @@ namespace Honey {
         //Panels
         SceneHierarchyPanel m_scene_hierarchy_panel;
         PropertiesPanel     m_properties_panel{m_scene_hierarchy_panel};
+        friend class EditorCommands;
         friend class ContentBrowserPanel;
         ContentBrowserPanel m_content_browser_panel;
         PhysicsDebugPanel   m_physics_debug_panel;
