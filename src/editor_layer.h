@@ -14,6 +14,7 @@
 #include "panels/renderer_debug_panel.h"
 #include "panels/viewport_panel.h"
 #include "panels/console_panel.h"
+#include "remote_console.h"
 #include <vector>
 #include <functional>
 #include "Honey/core/asset_paths.h"
@@ -155,6 +156,8 @@ namespace Honey {
         ContentBrowserPanel m_content_browser_panel;
         PhysicsDebugPanel   m_physics_debug_panel;
         ConsolePanel        m_console_panel;
+
+        RemoteConsole m_remote_console;
 
         // Panels derived from EditorPanel: rendered while open, toggled from the View menu.
         std::vector<EditorPanel*> m_panels;

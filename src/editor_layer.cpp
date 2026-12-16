@@ -85,6 +85,9 @@ namespace Honey {
                 EditorPrefs::set_last_project("");
         }
         update_window_title();
+
+        // Last: once the socket exists, the editor is ready for commands.
+        m_remote_console.start();
     }
 
     void EditorLayer::update_window_title() {
@@ -443,6 +446,7 @@ namespace Honey {
         HN_CORE_INFO("EditorLayer Detached");
 
         ConsoleCommands::shutdown();
+        m_remote_console.stop(); // after shutdown(), so its "Cancelled" replies still go out
 
         auto& app = Application::get();
         auto& window = app.get_window();

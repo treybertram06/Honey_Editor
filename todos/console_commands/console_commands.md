@@ -4,7 +4,7 @@ Grew out of the "Console interface for automation / agentic interaction" entry i
 Viewport capture is the first real command. The menu, the shortcut, the console panel and an agent all run
 that same command.
 
-Status: 🔨 C1 done (`c1_capture.md`). Next: C2.1, which needs its milestone doc first. Branch: `console-commands` in both repos.
+Status: 🔨 C1 done (`c1_capture.md`), C2 in progress (`c2_agent_access.md`). Branch: `console-commands` in both repos.
 
 ## Goal
 - Save the current viewport frame as a PNG with one key press, menu click or typed command.
@@ -111,7 +111,7 @@ has no icons; picking still works; a capture during a panel resize is fine; no n
 and shortcut call `ConsoleCommands::submit("capture")`.
 *Done when:* both work in edit and play mode, and with no project open.
 
-### C2: Agent access ⬜
+### C2: Agent access 🔨 → `c2_agent_access.md`
 
 **C2.1 Socket + `honeyctl`.** Listener thread that passes lines to the queue and sends results back; stale socket cleanup;
 clean shutdown with a client connected. Linux and macOS first; Windows later.
@@ -138,7 +138,8 @@ maps through the viewport size.
   no handle. C2.2 probably needs a pending-load counter in the texture path.
 - **Path tracing is never identical between runs.** It accumulates over frames, so use `wait.frames` first and compare with a
   tolerance. Restarting accumulation on demand may be worth a flag.
-- **A minimized editor doesn't run `on_update`**, so commands wait until it's restored. The client timeout must say so.
+- **A minimized editor may not run `on_update`.** The engine pauses on a 0x0 resize, which Windows sends on minimize; on the
+  user's Linux desktop (X11) commands kept running (tested 2026-12-15). The client's timeout message mentions it.
 
 ## Later, not in this plan
 - `--exec` startup scripts; capturing individual render targets (normals, AO, depth); HDR/EXR output.
