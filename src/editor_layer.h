@@ -69,6 +69,8 @@ namespace Honey {
 
         // Where `capture` saves: the project's Cache/Captures, or the user data folder with no project open.
         static std::filesystem::path captures_dir();
+        void capture_viewport();      // submits `capture` and shows the result as a toast
+        void open_captures_folder();
 
         void new_scene();
         void open_scene();

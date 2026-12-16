@@ -738,6 +738,11 @@ namespace Honey {
                 if (ImGui::MenuItem(min_max_viewport_label, "Shift+Space")) {
                     m_viewport_maximized = !m_viewport_maximized;
                 }
+                if (ImGui::MenuItem("Capture Viewport", "Ctrl+P"))
+                    capture_viewport();
+                if (ImGui::MenuItem("Open Captures Folder"))
+                    open_captures_folder();
+                ImGui::Separator();
                 for (EditorPanel* panel : m_panels)
                     ImGui::MenuItem(panel->name(), nullptr, &panel->open());
                 ImGui::MenuItem("Notifications", nullptr, &m_show_notification_history);
@@ -873,6 +878,10 @@ namespace Honey {
                 build_scripts_async();
                 handled = true;
             }
+            break;
+
+        case KeyCode::P:
+            if (control) { capture_viewport(); handled = true; }
             break;
 
             //scene file shortcuts
@@ -1140,6 +1149,24 @@ namespace Honey {
     std::filesystem::path EditorLayer::captures_dir() {
         return AssetPaths::has_project() ? AssetPaths::project_root() / "Cache" / "Captures"
                                          : AssetPaths::user_data_dir() / "captures";
+    }
+
+    void EditorLayer::capture_viewport() {
+        ConsoleCommands::submit("capture", [this](const ConsoleResult& result) {
+            if (result.status == ConsoleResult::Status::success)
+                m_notification_center.push_toast(UI::ToastType::Success, "Viewport captured",
+                                                 std::filesystem::path(result.text).filename().string());
+            else
+                m_notification_center.push_toast(UI::ToastType::Error, "Couldn't capture the viewport", result.text, 8.0f);
+        });
+    }
+
+    void EditorLayer::open_captures_folder() {
+        const std::filesystem::path folder = captures_dir();
+        std::error_code ec;
+        std::filesystem::create_directories(folder, ec); // nothing captured yet
+        if (ec || !Platform::open_folder(folder))
+            m_notification_center.push_toast(UI::ToastType::Error, "Couldn't open the captures folder", folder.string(), 8.0f);
     }
 
     void EditorLayer::new_scene() {

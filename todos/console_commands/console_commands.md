@@ -4,7 +4,7 @@ Grew out of the "Console interface for automation / agentic interaction" entry i
 Viewport capture is the first real command. The menu, the shortcut, the console panel and an agent all run
 that same command.
 
-Status: 🔨 C1 in progress: `c1_capture.md`.
+Status: 🔨 C1 done (`c1_capture.md`). Next: C2.1, which needs its milestone doc first. Branch: `console-commands` in both repos.
 
 ## Goal
 - Save the current viewport frame as a PNG with one key press, menu click or typed command.
@@ -92,7 +92,7 @@ A socket instead of `--exec` startup arguments because it also reaches the edito
 ## Milestones and chunks
 Each chunk is one commit (engine + outer repo). Details get refined at chunk start.
 
-### C1: Capture from the UI and console 🔨 → `c1_capture.md`
+### C1: Capture from the UI and console ✅ → `c1_capture.md`
 
 **C1.1 Command registry.** Replace the placeholder with the registry, argument parsing, queue, pending results and
 `pump()`; add `help` and `wait.frames`.

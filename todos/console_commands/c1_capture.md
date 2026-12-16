@@ -1,6 +1,6 @@
 # C1: Capture from the UI and console
 
-Parent: `console_commands.md` → C1. Status: 🔨 (started 2026-12-15). Workflow: `todos/WORKFLOW.md`.
+Parent: `console_commands.md` → C1. Status: ✅ (2026-12-15). Workflow: `todos/WORKFLOW.md`.
 
 ## Inherited invariants (do not violate)
 - UI, console and (later) remote input all go through `ConsoleCommands`.
@@ -32,8 +32,11 @@ default names never overwrite, explicit ones do.
 Deviations: the PNG is encoded with `run_async` (see Decisions).
 Deferred: command errors show a `log_result(...)` prefix in the console when "Func" is on (cosmetic).
 
-### C1.3: UI ⬜
-Driver: claude. Brief in the parent plan; refined when the chunk starts.
+### C1.3: UI ✅ implemented, hand-tested (engine commit a268db6)
+Implemented: View > Capture Viewport, Ctrl+P and View > Open Captures Folder; `EditorLayer::capture_viewport()` submits `capture` and
+shows the result as a toast; `Platform::open_folder()`.
+Deviations: none.
+Deferred: `Platform::open_folder()` is uncompiled and untested on Windows and macOS.
 
 ## Found along the way
 - With no meshes in the scene the path tracer skips rendering, so the viewport (and a capture) keeps the last image from the
