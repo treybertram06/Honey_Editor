@@ -26,7 +26,8 @@ namespace Honey {
 
         ImVec2 viewport_panel_size = ImGui::GetContentRegionAvail();
         const glm::vec2 panel_size = {viewport_panel_size.x, viewport_panel_size.y};
-        if (editor.m_viewport_size != panel_size) {
+        editor.m_viewport_panel_size = panel_size;
+        if (!editor.m_viewport_size_fixed && editor.m_viewport_size != panel_size) {
             // Restart the settle timer whenever the target size moves; EditorLayer::on_update
             // applies the resize once the drag is released (see m_viewport_resize_pending).
             if (!editor.m_viewport_resize_pending || editor.m_pending_viewport_size != panel_size)
@@ -34,16 +35,24 @@ namespace Honey {
             editor.m_pending_viewport_size   = panel_size;
             editor.m_viewport_resize_pending = true;
         } else {
-            // Dragged back to the current size: nothing to apply.
+            // Dragged back to the current size, or the size is fixed: nothing to apply.
             editor.m_viewport_resize_pending = false;
         }
 
         ImTextureID imgui_tex_id = editor.m_scene_viewport_renderer.get_imgui_texture_id();
 
         // Draw at the panel's size, so the last rendered frame stretches to fill the panel while
-        // a resize is still pending instead of leaving a gap or overflowing.
+        // a resize is still pending instead of leaving a gap or overflowing. A fixed size keeps its
+        // proportions instead, centred in the panel.
+        ImVec2 image_size = viewport_panel_size;
+        if (editor.m_viewport_size_fixed) {
+            const float scale = std::min(panel_size.x / editor.m_viewport_size.x, panel_size.y / editor.m_viewport_size.y);
+            image_size = ImVec2(editor.m_viewport_size.x * scale, editor.m_viewport_size.y * scale);
+            ImGui::SetCursorPos(ImVec2(viewport_offset.x + (panel_size.x - image_size.x) * 0.5f,
+                                       viewport_offset.y + (panel_size.y - image_size.y) * 0.5f));
+        }
         UI::Image(imgui_tex_id,
-                         viewport_panel_size,
+                         image_size,
                          ImVec2(0.0f, 0.0f),   // uv0
                          ImVec2(1.0f, 1.0f));  // uv1
 
@@ -71,7 +80,6 @@ namespace Honey {
 
         Entity selected_entity = editor.m_scene_hierarchy_panel.get_selected_entity();
         //Entity camera_entity = editor.m_active_scene->get_primary_camera();
-        static bool s_was_gizmo_using = false;
 
         //if (selected_entity && camera_entity && editor.m_gizmo_type != -1) {
         if (selected_entity && editor.m_gizmo_type != -1) {
@@ -112,8 +120,7 @@ namespace Honey {
                                  (ImGuizmo::OPERATION)editor.m_gizmo_type, ImGuizmo::WORLD,
                                  glm::value_ptr(transform), nullptr, snap ? snap_values : nullptr);
 
-            const bool gizmo_using = ImGuizmo::IsUsing();
-            if (gizmo_using) {
+            if (ImGuizmo::IsUsing()) {
                 // Convert the manipulated world matrix back to local space before writing to TransformComponent
                 glm::mat4 local_mat = transform;
                 if (selected_entity.has_parent())
@@ -129,16 +136,11 @@ namespace Honey {
 
                 transform_component.dirty = true;
                 transform_component.collider_dirty = true;
-            }
 
-            if (s_was_gizmo_using && !gizmo_using) {
-                if (editor.m_scene_state == EditorLayer::SceneState::edit && editor.m_editor_scene)
+                if (editor.m_scene_state == EditorLayer::SceneState::edit && editor.m_editor_scene &&
+                    !editor.m_editor_scene->is_dirty())
                     editor.m_editor_scene->mark_dirty();
             }
-
-            s_was_gizmo_using = gizmo_using;
-        } else {
-            s_was_gizmo_using = false;
         }
 
         ImGui::End();

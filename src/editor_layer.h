@@ -14,12 +14,15 @@
 #include "panels/renderer_debug_panel.h"
 #include "panels/viewport_panel.h"
 #include "panels/console_panel.h"
+#include "remote_console.h"
 #include <vector>
 #include <functional>
 #include "Honey/core/asset_paths.h"
 
 
 namespace Honey {
+    struct SceneLoadReport;
+
     class EditorLayer : public Layer {
 
     public:
@@ -67,9 +70,23 @@ namespace Honey {
         bool refuse_while_guarded(const std::string& action);   // true (and a toast) if a guarded job is running
         void build_scripts_async();                              // dotnet build as a guarded job, then reload
 
+        // Where `capture` saves: the project's Cache/Captures, or the user data folder with no project open.
+        static std::filesystem::path captures_dir();
+        void capture_viewport();      // submits `capture` and shows the result as a toast
+        void open_captures_folder();
+
+        // Call before anything is rendered this frame: it replaces the framebuffers.
+        void apply_viewport_size(const glm::vec2& size);
+        void set_fixed_viewport_size(const glm::vec2& size);
+        void clear_fixed_viewport_size();   // back to the panel's size
+
+        static bool is_renderer_supported(RendererSettings::RendererType type);   // on this device
+        void set_renderer_type(RendererSettings::RendererType type);
+
         void new_scene();
         void open_scene();
-        void open_scene(const std::filesystem::path& path);
+        void open_scene(const std::filesystem::path& path);   // load_scene() + toast and issue popup
+        SceneLoadReport load_scene(const std::filesystem::path& path);   // replaces the scene; keeps it if the report is fatal
         void save_scene_as(std::filesystem::path path = "");
         void save_current_scene();
         bool has_scene_changed();
@@ -96,6 +113,7 @@ namespace Honey {
         bool m_viewport_focused = false, m_viewport_hovered = false;
         bool m_viewport_visible = false; // Viewport window is on screen this frame (not collapsed / hidden behind another dock tab)
         bool m_viewport_maximized = false;
+        bool m_skip_overlays_this_frame = false; // `capture --clean`: no icons or debug shapes in the next render
 
         // Viewport resizes are deferred until the user lets go: a resize rebuilds the whole frame
         // graph, so applying it every frame of a splitter/window drag makes the editor crawl.
@@ -106,6 +124,9 @@ namespace Honey {
         glm::vec2 m_pending_viewport_size   = {0.0f, 0.0f};
         float     m_viewport_resize_settle  = 0.0f; // seconds since the pending size last changed
         static constexpr float k_viewport_resize_settle_seconds = 0.1f;
+
+        glm::vec2 m_viewport_panel_size = {0.0f, 0.0f}; // space for the image in the Viewport window
+        bool      m_viewport_size_fixed = false;        // `viewport.size`: ignore the panel's size and scale the image to fit
 
         std::filesystem::path m_scene_filepath;
         Ref<Scene> m_active_scene;
@@ -144,10 +165,13 @@ namespace Honey {
         //Panels
         SceneHierarchyPanel m_scene_hierarchy_panel;
         PropertiesPanel     m_properties_panel{m_scene_hierarchy_panel};
+        friend class EditorCommands;
         friend class ContentBrowserPanel;
         ContentBrowserPanel m_content_browser_panel;
         PhysicsDebugPanel   m_physics_debug_panel;
         ConsolePanel        m_console_panel;
+
+        RemoteConsole m_remote_console;
 
         // Panels derived from EditorPanel: rendered while open, toggled from the View menu.
         std::vector<EditorPanel*> m_panels;

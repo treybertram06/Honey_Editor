@@ -8,10 +8,14 @@ add_executable(Honey_Editor
         src/honey_editor_app.cpp
         src/editor_layer.cpp
         src/editor_layer.h
+        src/editor_commands.h
+        src/editor_commands.cpp
         src/editor_paths.h
         src/editor_paths.cpp
         src/editor_prefs.h
         src/editor_prefs.cpp
+        src/remote_console.h
+        src/remote_console.cpp
         src/panels/scene_hierarchy_panel.h
         src/panels/scene_hierarchy_panel.cpp
         src/panels/content_browser_panel.h

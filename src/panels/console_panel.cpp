@@ -1,12 +1,12 @@
 #include "hnpch.h"
 #include "console_panel.h"
 #include "Honey/core/console_commands.h"
+#include "Honey/utils/time_utils.h"
 
 #include <imgui.h>
 
 #include <algorithm>
 #include <cmath>
-#include <ctime>
 
 namespace Honey {
 
@@ -29,25 +29,12 @@ namespace Honey {
                 default: return {0.5f, 0.5f, 0.5f, 1.0f};
             }
         }
-
-        std::string format_time(std::chrono::system_clock::time_point tp) {
-            const std::time_t t = std::chrono::system_clock::to_time_t(tp);
-            std::tm tm{};
-#ifdef _WIN32
-            localtime_s(&tm, &t);
-#else
-            localtime_r(&t, &tm);
-#endif
-            char buf[16];
-            std::strftime(buf, sizeof(buf), "%H:%M:%S", &tm);
-            return buf;
-        }
     }
 
     std::string ConsolePanel::format_entry(const ConsoleEntry& entry) const {
         std::string line;
         if (m_show_time)
-            line += "[" + format_time(entry.time) + "] ";
+            line += "[" + TimeUtils::format_local(entry.time, "%H:%M:%S") + "] ";
         if (!entry.is_command && !entry.logger.empty())
             line += entry.logger + ": ";
         if (m_show_function && !entry.function.empty())
@@ -108,13 +95,7 @@ namespace Honey {
                 m_history.erase(m_history.begin());
         }
 
-        ConsoleEntry echo;
-        echo.is_command = true;
-        echo.text = "> " + command;
-        echo.time = std::chrono::system_clock::now();
-        ConsoleBuffer::push(std::move(echo));
-
-        ConsoleCommands::execute(command);
+        ConsoleCommands::submit(command);
     }
 
     int ConsolePanel::input_callback(ImGuiInputTextCallbackData* data) {
