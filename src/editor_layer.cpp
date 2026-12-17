@@ -1175,7 +1175,8 @@ namespace Honey {
         // (lights, cameras). Selection is free once entity_id is wired through - clicking one
         // goes through the normal pick_entity_at_mouse() path, no separate click handling here.
         {
-            const float k_gizmo_icon_px_size = Settings::get().editor.gizmo_icon_size;
+            // The setting is in 96-DPI pixels; the viewport is drawn in real pixels.
+            const float k_gizmo_icon_px_size = Settings::get().editor.gizmo_icon_size * UI::scale();
             auto submit_gizmo_icon = [&](entt::entity entity, const Ref<VectorIcon>& icon) {
                 if (!icon) return;
                 Entity e{ entity, m_active_scene.get() };

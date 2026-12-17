@@ -1,6 +1,6 @@
 # U1 — Scaling core + remove pixel literals
 
-Parent: `ui_scaling.md` → U1. Status: 🔨
+Parent: `ui_scaling.md` → U1. Status: ✅
 
 ## Inherited invariants (do not violate)
 - No raw pixel sizes in editor UI code: `UI::em()` by default, `UI::dp()` for hairlines.
@@ -21,6 +21,9 @@ Parent: `ui_scaling.md` → U1. Status: 🔨
   default layout at the current scale.
 - 2026-12-17: Content browser zoom (Ctrl+wheel, saved multiplier) is deferred; U1.4 only converts sizes.
 - 2026-12-17: Properties drop-target buttons keep their widths (in em) and use the normal frame height.
+- 2026-12-17: `Editor: GizmoIconSize` is in 96-DPI pixels (multiplied by `UI::scale()`); the user's local 48
+  (raised to make up for the missing scaling) is reset to the default 32.
+- 2026-12-17: Toasts stack by their real heights instead of a fixed estimate (wrapped messages overlapped).
 - 2026-12-17: The default layout matches the user's current arrangement (hierarchy/properties left, toolbar
   above the viewport, content browser + console below, renderer/physics debug right).
 
@@ -67,13 +70,13 @@ Deviations: the confirm dialog in `Honey/ui/notifications.cpp` (button widths `e
 fixes were found in the hand test (they overflowed at 1× too).
 Deferred: content browser zoom (Found along the way).
 
-### U1.5 — Notifications + viewport gizmo icons ⬜
-Driver: claude
-**Goal:** toasts and the 3D gizmo icons scale.
-**Touches:** `Honey/ui/notifications.cpp`, `src/editor_layer.cpp` (gizmo icon submit).
-**Shape:** toast padding/widths/rounding via units (the confirm dialog was already done in U1.4); gizmo icon size = `GizmoIconSize × UI::scale()`
-(setting documented as 96-DPI pixels).
-**Done when:** toasts and light/camera icons are proportionate at 2×.
+### U1.5 — Notifications + viewport gizmo icons ✅ implemented, hand-tested
+Implemented: toast margin, width (`em(12)`–`em(23.5)`), padding, rounding, accent bar, indent, wrap allowance
+and stack gap use `dp`/`em`; toasts stack by their real window height (`Toast::height`, estimate only on the
+first hidden frame); the problem-report window opens at `em(35.5, 20)`. Viewport light/camera icons are drawn at
+`GizmoIconSize × UI::scale()`, with the setting documented as 96-DPI pixels.
+Deviations: the confirm dialog was already converted in U1.4.
+Deferred: none.
 
 ## Found along the way
 - Properties fields with long labels ("Line Spacing", …) can still run past a narrow panel: ImGui gives the

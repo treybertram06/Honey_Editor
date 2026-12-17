@@ -35,6 +35,6 @@ icons stayed small because:
 
 ## Milestones
 
-- 🔨 **U1 — Scaling core + remove pixel literals** → [`u1_scaling_core.md`](u1_scaling_core.md)
+- ✅ **U1 — Scaling core + remove pixel literals** → [`u1_scaling_core.md`](u1_scaling_core.md)
 - ⬜ **U2 — Crisp UI icons**: mipmapped editor icon textures and/or a `UI::icon(name, size)` call drawing
   the existing vector icons, with one icon registry instead of per-panel PNG loads. Planned once U1 lands.
