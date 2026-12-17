@@ -36,3 +36,4 @@ The hand test comes **before** any code review. Fix reported bugs/behaviour (by 
 1. Never close an untested chunk.
 2. Rewrite the chunk into the closed format from the actual diff (Implemented / Deviations / Deferred). Update Decisions and Found along the way; fix any later brief this chunk invalidated and say what changed. If it was the last chunk, mark the milestone ✅ here and in the parent plan, and check the plan's Done-when.
 3. The user writes the commit message(s) while reviewing. Don't draft them unprompted; if asked, check theirs against the diff (missed changes, inaccuracies) or draft per WORKFLOW.md and the commit-style memory. The user commits.
+4. When the whole plan is done (every milestone ✅), retire it: move the loose ends that exist only in its docs (Deferred lines, unresolved Found along the way items) into `todos/short_todos.md`, remove the plan's entry there, and delete the plan's folder in the final commit, after the user confirms.

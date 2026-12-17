@@ -63,6 +63,10 @@ and does that phase. Natural phrasing is enough: "let's start A1.1", "it builds,
 5. **Close**: Claude rewrites the chunk section into its done form (below), updates *Decisions*
    and *Found along the way*. **The user writes the commit message(s) and commits**; Claude checks them
    against the diff only when asked.
+6. **Retire the plan** (once its last milestone is ✅): Claude moves every loose end that lives only in the
+   plan's docs (*Deferred* lines and unresolved *Found along the way* items) into `todos/short_todos.md`,
+   removes the plan's entry there if it has one, and deletes the plan's folder in the final commit. Git
+   history keeps the docs, and the code and skills are the reference from then on.
 
 Rule of thumb: one chunk per session is ideal. A new session resumes from the milestone doc alone: just say
 "next chunk" or "let's continue A1".
