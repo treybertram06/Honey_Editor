@@ -51,6 +51,8 @@ namespace Honey {
         register_capture(editor);
         register_scene(editor);
         register_renderer(editor);
+        register_camera(editor);
+        register_viewport(editor);
         register_quit(editor);
     }
 
@@ -195,6 +197,103 @@ namespace Honey {
                 if (name != previous)
                     editor.set_renderer_type(*type);
                 return ConsoleResult::success("Renderer: " + name + " (was " + previous + ")");
+            },
+        });
+    }
+
+    void EditorCommands::register_camera(EditorLayer& editor) {
+        // Printed as a command, so it can be pasted back. {} prints as many digits as a float needs to survive that.
+        const auto describe = [&editor]() {
+            const EditorCamera& camera = editor.m_editor_camera;
+            const glm::vec3 position = camera.get_position();
+            return fmt::format("camera.set --position {},{},{} --yaw {} --pitch {} --fov {} --distance {}", position.x,
+                               position.y, position.z, glm::degrees(camera.get_yaw()), glm::degrees(camera.get_pitch()),
+                               camera.get_fov(), camera.get_distance());
+        };
+
+        ConsoleCommands::register_command({
+            .name = "camera.get",
+            .help = "Print the editor camera as a camera.set command",
+            .handler = [describe](const ConsoleArgs&) { return ConsoleResult::success(describe()); },
+        });
+
+        ConsoleCommands::register_command({
+            .name = "camera.set",
+            .usage = "[--position <x,y,z>] [--yaw <degrees>] [--pitch <degrees>] [--fov <degrees>] [--distance <units>]",
+            .help = "Move the editor camera; whatever isn't given stays as it is. --distance is how far ahead the point "
+                    "lies that the mouse orbits around: it doesn't change the image",
+            .options = {"position", "yaw", "pitch", "fov", "distance"},
+            .handler = [&editor, describe](const ConsoleArgs& args) {
+                if (editor.m_scene_state == EditorLayer::SceneState::play)
+                    return ConsoleResult::error("camera.set: the viewport shows the scene's own camera while playing");
+                if (args.options.empty())
+                    return ConsoleResult::error("camera.set: nothing to set. See \"help camera.set\"");
+
+                // Everything is checked before anything changes.
+                EditorCamera& camera = editor.m_editor_camera;
+                glm::vec3 position = camera.get_position();
+                if (const auto it = args.options.find("position"); it != args.options.end()) {
+                    const std::optional<std::vector<float>> values = StringUtils::parse_floats(it->second, ',');
+                    if (!values || values->size() != 3)
+                        return ConsoleResult::error("camera.set: --position expects x,y,z without spaces, got \"" +
+                                                    it->second + "\"");
+                    position = { (*values)[0], (*values)[1], (*values)[2] };
+                }
+
+                std::string problem;
+                const auto number = [&](std::string_view name, float current, float min, float max) {
+                    const auto it = args.options.find(name);
+                    if (it == args.options.end())
+                        return current;
+                    const std::optional<float> value = StringUtils::parse_float(it->second);
+                    if (!value || *value < min || *value > max) {
+                        problem = fmt::format("camera.set: --{} expects a number from {} to {}, got \"{}\"", name, min, max,
+                                              it->second);
+                        return current;
+                    }
+                    return *value;
+                };
+                const float yaw = number("yaw", glm::degrees(camera.get_yaw()), -36000.0f, 36000.0f);
+                const float pitch = number("pitch", glm::degrees(camera.get_pitch()), -36000.0f, 36000.0f);
+                const float fov = number("fov", camera.get_fov(), 1.0f, 179.0f);
+                const float distance = number("distance", camera.get_distance(), 0.1f, 100000.0f);
+                if (!problem.empty())
+                    return ConsoleResult::error(problem);
+
+                // Angles that weren't given keep their exact value instead of going through degrees and back.
+                camera.set_view(position, args.has("yaw") ? glm::radians(yaw) : camera.get_yaw(),
+                                args.has("pitch") ? glm::radians(pitch) : camera.get_pitch(), distance);
+                camera.set_fov(fov);
+                return ConsoleResult::success(describe());
+            },
+        });
+    }
+
+    void EditorCommands::register_viewport(EditorLayer& editor) {
+        ConsoleCommands::register_command({
+            .name = "viewport.size",
+            .usage = "[<width> <height> | auto]",
+            .help = "Render at a fixed size, whatever the size of the panel, until \"viewport.size auto\" or the editor "
+                    "closes. Without arguments, print the current size",
+            .max_args = 2,
+            .handler = [&editor](const ConsoleArgs& args) {
+                constexpr int min_size = 16;
+                constexpr int max_size = 4096;
+                if (args.positional.size() == 1) {
+                    if (!StringUtils::iequals(args.positional.front(), "auto"))
+                        return ConsoleResult::error("viewport.size: expected a width and a height, or auto");
+                    editor.clear_fixed_viewport_size();
+                } else if (args.positional.size() == 2) {
+                    const std::optional<int> width = StringUtils::parse_int(args.positional[0]);
+                    const std::optional<int> height = StringUtils::parse_int(args.positional[1]);
+                    if (!width || !height || std::min(*width, *height) < min_size || std::max(*width, *height) > max_size)
+                        return ConsoleResult::error(fmt::format("viewport.size: width and height must be whole numbers "
+                                                                "from {} to {}", min_size, max_size));
+                    editor.set_fixed_viewport_size({ *width, *height });
+                }
+                return ConsoleResult::success(fmt::format("Viewport: {}x{} ({})", (int)editor.m_viewport_size.x,
+                                                          (int)editor.m_viewport_size.y,
+                                                          editor.m_viewport_size_fixed ? "fixed" : "auto"));
             },
         });
     }

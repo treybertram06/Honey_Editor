@@ -41,5 +41,5 @@ Deferred: `Platform::open_folder()` is uncompiled and untested on Windows and ma
 ## Found along the way
 - With no meshes in the scene the path tracer skips rendering, so the viewport (and a capture) keeps the last image from the
   previous renderer → `short_todos.md`.
-- `EditorLayer::open_scene()` doesn't restore the saved camera position, and the orbit distance isn't saved → worked around by
-  `camera.set` (C3.1); the real fix belongs in `short_todos.md`.
+- `EditorLayer::open_scene()` doesn't restore the saved camera position, and the orbit distance isn't saved → position fixed in C3.1;
+  the distance is in `short_todos.md`.

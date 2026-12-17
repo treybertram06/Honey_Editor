@@ -63,7 +63,7 @@ namespace Honey {
         m_editor_camera = EditorCamera(16.0f/9.0f, 45.0f, 0.1f, 1000.0f);
         m_editor_camera.set_exposure(Settings::get().renderer.editor_camera_exposure);
         m_scene_viewport_renderer.initialize();
-        m_scene_viewport_renderer.resize((std::uint32_t)m_viewport_size.x, (std::uint32_t)m_viewport_size.y);
+        apply_viewport_size(m_viewport_size);
 
         // Startup project: --project (already applied by AssetPaths::init) -> last-opened project -> welcome.
         EditorPrefs::load();
@@ -501,12 +501,7 @@ namespace Honey {
                                     !ImGui::IsMouseDown(ImGuiMouseButton_Left);
         if (m_viewport_resize_pending && resize_settled &&
             m_pending_viewport_size.x >= 1.0f && m_pending_viewport_size.y >= 1.0f) {
-            m_viewport_resize_pending = false;
-            m_viewport_size = m_pending_viewport_size;
-            m_scene_viewport_renderer.resize((uint32_t)m_viewport_size.x, (uint32_t)m_viewport_size.y);
-            m_editor_camera.set_viewport_size(m_viewport_size.x, m_viewport_size.y);
-            if (m_active_scene)
-                m_active_scene->on_viewport_resize((uint32_t)m_viewport_size.x, (uint32_t)m_viewport_size.y);
+            apply_viewport_size(m_pending_viewport_size);
         }
 
         m_frame_time = ts.get_millis();
@@ -1229,14 +1224,35 @@ namespace Honey {
         // Restore editor camera if the scene had editor meta
         const EditorSceneMeta& meta = serializer.get_loaded_editor_meta();
         if (meta.has_camera) {
-            // Reconstruct orbit state from yaw/pitch/fov/clip
-            m_editor_camera.set_yaw(meta.camera_yaw);
-            m_editor_camera.set_pitch(meta.camera_pitch);
+            // The orbit distance isn't saved, so it stays as it was.
+            m_editor_camera.set_view(meta.camera_position, meta.camera_yaw, meta.camera_pitch, m_editor_camera.get_distance());
             m_editor_camera.set_fov(meta.camera_fov);
             m_editor_camera.set_near_clip(meta.camera_near);
             m_editor_camera.set_far_clip(meta.camera_far);
         }
         return serializer.get_load_report();
+    }
+
+    void EditorLayer::apply_viewport_size(const glm::vec2& size) {
+        m_viewport_resize_pending = false;
+        m_viewport_size = size;
+        m_scene_viewport_renderer.resize((uint32_t)size.x, (uint32_t)size.y);
+        m_editor_camera.set_viewport_size((uint32_t)size.x, (uint32_t)size.y);
+        if (m_active_scene)
+            m_active_scene->on_viewport_resize((uint32_t)size.x, (uint32_t)size.y);
+    }
+
+    void EditorLayer::set_fixed_viewport_size(const glm::vec2& size) {
+        m_viewport_size_fixed = true;
+        if (size != m_viewport_size)
+            apply_viewport_size(size);
+        m_viewport_resize_pending = false;
+    }
+
+    void EditorLayer::clear_fixed_viewport_size() {
+        m_viewport_size_fixed = false;
+        if (m_viewport_panel_size.x >= 1.0f && m_viewport_panel_size.y >= 1.0f && m_viewport_panel_size != m_viewport_size)
+            apply_viewport_size(m_viewport_panel_size);
     }
 
     bool EditorLayer::is_renderer_supported(RendererSettings::RendererType type) {

@@ -75,6 +75,11 @@ namespace Honey {
         void capture_viewport();      // submits `capture` and shows the result as a toast
         void open_captures_folder();
 
+        // Call before anything is rendered this frame: it replaces the framebuffers.
+        void apply_viewport_size(const glm::vec2& size);
+        void set_fixed_viewport_size(const glm::vec2& size);
+        void clear_fixed_viewport_size();   // back to the panel's size
+
         static bool is_renderer_supported(RendererSettings::RendererType type);   // on this device
         void set_renderer_type(RendererSettings::RendererType type);
 
@@ -119,6 +124,9 @@ namespace Honey {
         glm::vec2 m_pending_viewport_size   = {0.0f, 0.0f};
         float     m_viewport_resize_settle  = 0.0f; // seconds since the pending size last changed
         static constexpr float k_viewport_resize_settle_seconds = 0.1f;
+
+        glm::vec2 m_viewport_panel_size = {0.0f, 0.0f}; // space for the image in the Viewport window
+        bool      m_viewport_size_fixed = false;        // `viewport.size`: ignore the panel's size and scale the image to fit
 
         std::filesystem::path m_scene_filepath;
         Ref<Scene> m_active_scene;

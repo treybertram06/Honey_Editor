@@ -14,6 +14,8 @@ namespace Honey {
         static void register_capture(EditorLayer& editor);
         static void register_scene(EditorLayer& editor);
         static void register_renderer(EditorLayer& editor);
+        static void register_camera(EditorLayer& editor);
+        static void register_viewport(EditorLayer& editor);
         static void register_quit(EditorLayer& editor);
     };
 

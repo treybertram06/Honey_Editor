@@ -2,6 +2,8 @@ Organized by impact (how much difference it makes) × effort (how much work it i
 quadrant, roughly highest-value first.
 
 ## Not yet prioritized
+- **Scenes don't save the editor camera's orbit distance**, so after opening one, Alt+drag orbits at whatever distance was used before. Needs a field in the scene's `Editor: Camera:` block. Found in console commands C3.1.
+- **With no meshes in the scene the path tracer skips rendering**, so the viewport keeps showing the previous renderer's last image. Found in console commands C1.
 - **Loading `bistro_both.hns` crashes the editor.** Happens in debug and release, also with nothing else loading. The backtraces look like memory corruption: one in the validation layer's sync checks (`vkQueuePresentKHR`), one in `VulkanDescriptorHeap::allocate_persistent_block` on the upload thread. Possibly the `run_async` bug below. Found in console commands C2.2.
 - **Ctrl+O, File > Open and dropping a scene into the viewport discard unsaved changes without asking.** New Scene and closing the editor do ask. Found in console commands C2.2.
 - **The path tracer doesn't restart accumulation when geometry or materials change**, only when the camera or a light does, so moved or newly loaded objects blend with the old image. Found in console commands C2.2.
