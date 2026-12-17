@@ -14,6 +14,7 @@
 #include "hnpch.h"
 //#include "../assets/scripts/script_registrar.h"
 #include "../Honey/vendor/imguizmo/ImGuizmo.h"
+#include "imgui_internal.h"   // DockBuilder
 #include "Honey/core/settings.h"
 #include "../Honey/engine/src/Honey/ui/imgui_utils.h"
 
@@ -48,6 +49,10 @@ namespace Honey {
     void EditorLayer::on_attach() {
         ConsoleCommands::init();
         EditorCommands::register_all(*this);
+
+        // No saved layout yet (first launch, or config/ was wiped): build the default one.
+        const char* ini = ImGui::GetIO().IniFilename;
+        m_reset_layout_requested = !ini || !std::filesystem::exists(ini);
 
         m_icon_play         = Texture2D::create_async(EditorPaths::resource("icons/toolbar/play_button.png").string());
         m_icon_stop         = Texture2D::create_async(EditorPaths::resource("icons/toolbar/stop_button.png").string());
@@ -555,9 +560,14 @@ namespace Honey {
 
         ImGuiStyle& style = ImGui::GetStyle();
         float min_window_size = style.WindowMinSize.x;
-        style.WindowMinSize.x = UI::em(20.5f);   // dock panels never narrower than ~20 characters
+        style.WindowMinSize.x = UI::em(k_dock_min_width_em);
 
-        ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
+        const ImGuiID dockspace_id = ImGui::GetID("EditorDockSpace");
+        if (m_reset_layout_requested) {
+            build_default_layout(dockspace_id);
+            m_reset_layout_requested = false;
+        }
+        ImGui::DockSpaceOverViewport(dockspace_id, ImGui::GetMainViewport());
 
         style.WindowMinSize.x = min_window_size;
 
@@ -661,6 +671,43 @@ namespace Honey {
         ImGui::End();
     }
 
+    void EditorLayer::build_default_layout(ImGuiID dockspace_id) {
+        HN_PROFILE_FUNCTION();
+
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        ImGui::DockBuilderRemoveNode(dockspace_id);
+        ImGui::DockBuilderAddNode(dockspace_id, ImGuiDockNodeFlags_DockSpace);
+        ImGui::DockBuilderSetNodeSize(dockspace_id, viewport->WorkSize);
+
+        // Columns first, then split each column. Ratios are of the node being split. Side columns get 20% of
+        // the width but never less than the dock minimum width, or the first resize would snap them to it.
+        const float total_width = std::max(1.0f, viewport->WorkSize.x);
+        const float side_width = std::min(std::max(total_width * 0.20f, UI::em(k_dock_min_width_em)), total_width * 0.35f);
+        ImGuiID left, centre, right, left_bottom, right_bottom, bottom, toolbar;
+        ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Left, side_width / total_width, &left, &centre);
+        ImGui::DockBuilderSplitNode(centre, ImGuiDir_Right, side_width / (total_width - side_width), &right, &centre);
+        ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.50f, &left_bottom, &left);
+        ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.50f, &right_bottom, &right);
+        ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, 0.30f, &bottom, &centre);
+
+        // Toolbar strip above the viewport, just tall enough for its buttons at the current scale.
+        const float toolbar_height = UI::metric(UI::Metric::toolbar_button) + UI::dp(3.0f) * 2.0f;
+        const float centre_height = std::max(1.0f, viewport->WorkSize.y * 0.70f);
+        ImGui::DockBuilderSplitNode(centre, ImGuiDir_Up, std::min(0.5f, toolbar_height / centre_height), &toolbar, &centre);
+        if (ImGuiDockNode* node = ImGui::DockBuilderGetNode(toolbar))
+            node->LocalFlags |= ImGuiDockNodeFlags_HiddenTabBar;
+
+        ImGui::DockBuilderDockWindow(m_scene_hierarchy_panel.name(), left);
+        ImGui::DockBuilderDockWindow(m_properties_panel.name(), left_bottom);
+        ImGui::DockBuilderDockWindow(m_renderer_debug_panel.name(), right);
+        ImGui::DockBuilderDockWindow(m_physics_debug_panel.name(), right_bottom);
+        ImGui::DockBuilderDockWindow(m_content_browser_panel.name(), bottom);
+        ImGui::DockBuilderDockWindow(m_console_panel.name(), bottom);
+        ImGui::DockBuilderDockWindow("##toolbar", toolbar);
+        ImGui::DockBuilderDockWindow("Viewport", centre);
+        ImGui::DockBuilderFinish(dockspace_id);
+    }
+
     void EditorLayer::draw_menu_bar() {
         if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("File")) {
@@ -751,6 +798,12 @@ namespace Honey {
                 for (EditorPanel* panel : m_panels)
                     ImGui::MenuItem(panel->name(), nullptr, &panel->open());
                 ImGui::MenuItem("Notifications", nullptr, &m_show_notification_history);
+                if (ImGui::MenuItem("Reset Layout")) {
+                    for (EditorPanel* panel : m_panels)
+                        panel->open() = true;
+                    m_viewport_maximized = false;
+                    m_reset_layout_requested = true;
+                }
                 if (ImGui::MenuItem("Reset View")) {
                     // Reset camera or scene view
                 }

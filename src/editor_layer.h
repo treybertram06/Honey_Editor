@@ -105,6 +105,9 @@ namespace Honey {
         // ui panels
         void draw_ui_toolbar();
         void draw_menu_bar();
+        // Rebuilds the dock layout in code (first launch, View > Reset Layout). Call before the dockspace is
+        // submitted that frame.
+        void build_default_layout(ImGuiID dockspace_id);
 
         SceneViewportRenderer m_scene_viewport_renderer;
         bool m_collect_frame_graph_timings = true;
@@ -113,6 +116,8 @@ namespace Honey {
         bool m_viewport_focused = false, m_viewport_hovered = false;
         bool m_viewport_visible = false; // Viewport window is on screen this frame (not collapsed / hidden behind another dock tab)
         bool m_viewport_maximized = false;
+        bool m_reset_layout_requested = false;
+        static constexpr float k_dock_min_width_em = 20.5f;   // dock panels never narrower than ~20 characters
         bool m_skip_overlays_this_frame = false; // `capture --clean`: no icons or debug shapes in the next render
 
         // Viewport resizes are deferred until the user lets go: a resize rebuilds the whole frame
