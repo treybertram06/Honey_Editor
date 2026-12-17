@@ -8,6 +8,10 @@ quadrant, roughly highest-value first.
 - **Ctrl+O, File > Open and dropping a scene into the viewport discard unsaved changes without asking.** New Scene and closing the editor do ask. Found in console commands C2.2.
 - **The path tracer doesn't restart accumulation when geometry or materials change**, only when the camera or a light does, so moved or newly loaded objects blend with the old image. Found in console commands C2.2.
 - **A glTF dropped into the viewport spawns into the wrong scene** if another scene is opened while it loads: `m_pending_gltf_loads` is only cleared on project switches. Found in console commands C2.2.
+- **The editor control socket only works on Linux.** On Windows it logs "not supported"; the macOS path has never been compiled or tested. Found in console commands C2.1.
+- **`Platform::open_folder()` (View > Open Captures Folder) has never been compiled or tested on Windows or macOS.** Found in console commands C1.3.
+- **`renderer.set` asserts on OpenGL for any renderer but `lite`**, same as the Renderer panel. Found in console commands C2.2.
+- **Command errors show a `log_result(...)` prefix in the console when "Func" is on.** Cosmetic. Found in console commands C1.2.
 - **glTFs with external images call `run_async` from the Vulkan upload thread.** `load_gltf_mesh_async` finalizes there, which calls `Texture2D::create_async` → `run_async`. enkiTS doesn't know that thread (index `NO_THREAD_NUM`), so `AddTaskSetToPipe` indexes out of bounds. Highest priority of the four task/shutdown bugs: it can corrupt memory during normal loading. Found by reading, not reproduced.
 - **Sprite texture loading in `scene_serializer.cpp` (~623) sleep-polls until the texture is done**, tying up a worker. It also captures a raw `SpriteRendererComponent*`, which dangles if the component moves or the scene closes first, and on OpenGL quitting mid-load can hang shutdown. Should be a completion callback. Found by reading, not reproduced.
 - **`VulkanBackend::shutdown()` clears `m_initialized` before `stop_upload_thread()` drains the remaining upload jobs**, so quitting mid-load runs them against a backend that says it's uninitialized (assert or leak). Found by reading, not reproduced.
@@ -37,11 +41,6 @@ quadrant, roughly highest-value first.
   component changes, scene-graph moves, etc.), not just one panel. High payoff for editor
   usability, but touches a lot of surface area — plan it as its own multi-step effort rather than
   a quick add.
-- **Console interface for automation / agentic interaction.** Planned in
-  `todos/console_commands/console_commands.md`. New subsystem (command parsing +
-  binding to editor operations + UI), but high leverage if the goal is scripting the editor or
-  driving it from agents — this is the one item here that changes what the editor *can do*, not
-  just how it looks or feels.
 
 ## Medium impact, medium effort
 

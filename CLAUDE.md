@@ -29,7 +29,7 @@ cmake --build build --config Debug --target Honey_Editor
 .\build\Debug\Honey_Editor.exe
 ```
 
-There are no automated tests — validation is done via the test scenes in the **Sandbox** project (`~/Desktop/Sandbox`: glTF corpus, HDRIs, test scenes/prefabs/scripts; unversioned, outside this repo). The sample game is the **FirstGame** project (`~/Desktop/FirstGame`, its own git repo).
+There are no automated tests (for visual checks, use the `editor-control` skill) — validation is done via the test scenes in the **Sandbox** project (`~/Desktop/Sandbox`: glTF corpus, HDRIs, test scenes/prefabs/scripts; unversioned, outside this repo). The sample game is the **FirstGame** project (`~/Desktop/FirstGame`, its own git repo).
 
 **Build prerequisite (C# scripting):** the managed engine assembly is rebuilt via `dotnet build` on every engine build (the `HoneyManaged` CMake target), so a **.NET 10 SDK (`dotnet`) must be on `PATH`**. The .NET *runtime* is vendored/bundled by `Honey/cmake/VendorDotnet.cmake` (pins .NET 10.0.8), so no system runtime install is needed.
 
@@ -106,6 +106,10 @@ Scenes are YAML files (`.hns`) serialized by `SceneSerializer`. Prefabs use `.hn
 
 Use the engine macros: `HN_INFO(...)`, `HN_WARN(...)`, `HN_ERROR(...)`, `HN_TRACE(...)`. Backed by spdlog.
 
+
+### Driving the editor
+
+Console commands can be run in a live editor with `tools/honeyctl` (open scenes, set the camera, capture the viewport). Use the `editor-control` skill for that, including any visual check or A/B comparison.
 
 ### Vulkan Validation Warnings
 
