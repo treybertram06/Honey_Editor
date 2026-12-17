@@ -956,7 +956,7 @@ void SceneHierarchyPanel::draw_components(Entity entity) {
             return changed;
         });
 
-        draw_component<ScriptComponent>("Script", entity, [&](auto& component) -> bool {
+        scene_changed |= draw_component<ScriptComponent>("Script", entity, [&](auto& component) -> bool {
             bool changed = false;
 
             std::string display_name = component.script_name.empty() ? "None" : component.script_name;

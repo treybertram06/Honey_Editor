@@ -2,6 +2,10 @@ Organized by impact (how much difference it makes) × effort (how much work it i
 quadrant, roughly highest-value first.
 
 ## Not yet prioritized
+- **Loading `bistro_both.hns` crashes the editor.** Happens in debug and release, also with nothing else loading. The backtraces look like memory corruption: one in the validation layer's sync checks (`vkQueuePresentKHR`), one in `VulkanDescriptorHeap::allocate_persistent_block` on the upload thread. Possibly the `run_async` bug below. Found in console commands C2.2.
+- **Ctrl+O, File > Open and dropping a scene into the viewport discard unsaved changes without asking.** New Scene and closing the editor do ask. Found in console commands C2.2.
+- **The path tracer doesn't restart accumulation when geometry or materials change**, only when the camera or a light does, so moved or newly loaded objects blend with the old image. Found in console commands C2.2.
+- **A glTF dropped into the viewport spawns into the wrong scene** if another scene is opened while it loads: `m_pending_gltf_loads` is only cleared on project switches. Found in console commands C2.2.
 - **glTFs with external images call `run_async` from the Vulkan upload thread.** `load_gltf_mesh_async` finalizes there, which calls `Texture2D::create_async` → `run_async`. enkiTS doesn't know that thread (index `NO_THREAD_NUM`), so `AddTaskSetToPipe` indexes out of bounds. Highest priority of the four task/shutdown bugs: it can corrupt memory during normal loading. Found by reading, not reproduced.
 - **Sprite texture loading in `scene_serializer.cpp` (~623) sleep-polls until the texture is done**, tying up a worker. It also captures a raw `SpriteRendererComponent*`, which dangles if the component moves or the scene closes first, and on OpenGL quitting mid-load can hang shutdown. Should be a completion callback. Found by reading, not reproduced.
 - **`VulkanBackend::shutdown()` clears `m_initialized` before `stop_upload_thread()` drains the remaining upload jobs**, so quitting mid-load runs them against a backend that says it's uninitialized (assert or leak). Found by reading, not reproduced.

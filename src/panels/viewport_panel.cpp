@@ -71,7 +71,6 @@ namespace Honey {
 
         Entity selected_entity = editor.m_scene_hierarchy_panel.get_selected_entity();
         //Entity camera_entity = editor.m_active_scene->get_primary_camera();
-        static bool s_was_gizmo_using = false;
 
         //if (selected_entity && camera_entity && editor.m_gizmo_type != -1) {
         if (selected_entity && editor.m_gizmo_type != -1) {
@@ -112,8 +111,7 @@ namespace Honey {
                                  (ImGuizmo::OPERATION)editor.m_gizmo_type, ImGuizmo::WORLD,
                                  glm::value_ptr(transform), nullptr, snap ? snap_values : nullptr);
 
-            const bool gizmo_using = ImGuizmo::IsUsing();
-            if (gizmo_using) {
+            if (ImGuizmo::IsUsing()) {
                 // Convert the manipulated world matrix back to local space before writing to TransformComponent
                 glm::mat4 local_mat = transform;
                 if (selected_entity.has_parent())
@@ -129,16 +127,11 @@ namespace Honey {
 
                 transform_component.dirty = true;
                 transform_component.collider_dirty = true;
-            }
 
-            if (s_was_gizmo_using && !gizmo_using) {
-                if (editor.m_scene_state == EditorLayer::SceneState::edit && editor.m_editor_scene)
+                if (editor.m_scene_state == EditorLayer::SceneState::edit && editor.m_editor_scene &&
+                    !editor.m_editor_scene->is_dirty())
                     editor.m_editor_scene->mark_dirty();
             }
-
-            s_was_gizmo_using = gizmo_using;
-        } else {
-            s_was_gizmo_using = false;
         }
 
         ImGui::End();

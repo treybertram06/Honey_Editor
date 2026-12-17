@@ -4,7 +4,10 @@
 #include "editor_layer.h"
 #include "Honey/core/asset_paths.h"
 #include "Honey/core/console_commands.h"
+#include "Honey/core/settings.h"
 #include "Honey/core/task_system.h"
+#include "Honey/renderer/renderer_3d/renderer_3d_pathtracer.h"
+#include "Honey/scene/scene_serializer.h"
 #include "Honey/utils/image_writer.h"
 #include "Honey/utils/string_utils.h"
 #include "Honey/utils/time_utils.h"
@@ -29,10 +32,26 @@ namespace Honey {
                 path = folder / (name + "_" + std::to_string(i) + ".png");
             return path;
         }
+
+        std::string join_lines(const std::string& first, const std::vector<std::string>& rest) {
+            std::string text = first;
+            for (const std::string& line : rest)
+                text += "\n    " + line;
+            return text;
+        }
+
+        // Meshes, glTF files and textures load in TaskSystem tasks and finish on the main or the upload thread.
+        bool is_loading() {
+            return !TaskSystem::is_idle() || (RendererAPI::get_api() == RendererAPI::API::vulkan &&
+                                              Application::get().get_vulkan_backend().has_pending_uploads());
+        }
     }
 
     void EditorCommands::register_all(EditorLayer& editor) {
         register_capture(editor);
+        register_scene(editor);
+        register_renderer(editor);
+        register_quit(editor);
     }
 
     void EditorCommands::register_capture(EditorLayer& editor) {
@@ -84,6 +103,119 @@ namespace Honey {
                         return ConsoleResult::error("capture: " + job->error);
                     return ConsoleResult::success(path.string());
                 }, 30.0f);
+            },
+        });
+    }
+
+    void EditorCommands::register_scene(EditorLayer& editor) {
+        ConsoleCommands::register_command({
+            .name = "scene.open",
+            .usage = "<path> [--discard]",
+            .help = "Open a scene from the project's Assets folder, e.g. scenes/main.hns. Refuses if the current scene "
+                    "has unsaved changes, unless --discard is given. Meshes and textures keep loading: see wait.loaded",
+            .min_args = 1,
+            .max_args = 1,
+            .flags = {"discard"},
+            .handler = [&editor](const ConsoleArgs& args) {
+                const std::string& asset_path = args.positional.front();
+                if (!editor.has_project())
+                    return ConsoleResult::error("scene.open: no project is open");
+                const std::filesystem::path path = AssetPaths::resolve(asset_path);
+                if (path.empty())
+                    return ConsoleResult::error("scene.open: expected a path inside the Assets folder, got " + asset_path);
+                if (path.extension() != ".hns")
+                    return ConsoleResult::error("scene.open: not a scene file (.hns): " + asset_path);
+                std::error_code ec;
+                if (!std::filesystem::is_regular_file(path, ec))
+                    return ConsoleResult::error("scene.open: file not found: " + asset_path);
+                if (editor.has_scene_changed() && !args.has("discard"))
+                    return ConsoleResult::error("scene.open: the current scene has unsaved changes. Save it, or pass "
+                                                "--discard to lose them");
+
+                const SceneLoadReport report = editor.load_scene(path);
+                if (report.fatal)
+                    return ConsoleResult::error(join_lines("scene.open: couldn't load " + asset_path, report.to_lines()));
+                if (report.has_issues())
+                    return ConsoleResult::success(join_lines(
+                        fmt::format("Opened {} with {} issue(s):", asset_path, report.issues.size()), report.to_lines()));
+                return ConsoleResult::success("Opened " + asset_path);
+            },
+        });
+
+        ConsoleCommands::register_command({
+            .name = "wait.loaded",
+            .usage = "[--timeout <seconds>]",
+            .help = "Wait until no mesh, glTF file or texture is loading (default timeout: 60 s). Also restarts path "
+                    "tracing, so follow it with wait.frames to let that image build up",
+            .options = {"timeout"},
+            .handler = [](const ConsoleArgs& args) {
+                int timeout = 60;
+                if (const auto it = args.options.find("timeout"); it != args.options.end()) {
+                    const std::optional<int> seconds = StringUtils::parse_int(it->second);
+                    if (!seconds || *seconds < 1)
+                        return ConsoleResult::error("wait.loaded: --timeout expects a whole number of seconds, got \"" +
+                                                    it->second + "\"");
+                    timeout = *seconds;
+                }
+                // Several quiet frames in a row: a load moves between threads and could slip past a single check, the
+                // scene picks up a finished mesh a frame later, and the path tracer shows it a few frames after that.
+                constexpr int quiet_frames = 10;
+                return ConsoleResult::pending([quiet = 0]() mutable {
+                    quiet = is_loading() ? 0 : quiet + 1;
+                    if (quiet < quiet_frames)
+                        return ConsoleResult{ .status = ConsoleResult::Status::pending };
+                    // The path tracer starts over when the camera or a light changes, but not when a mesh appears, so
+                    // its image would stay blended with the frames from before the scene was complete.
+                    Renderer3DPathTracer::invalidate_accumulation();
+                    return ConsoleResult::success("Everything is loaded");
+                }, static_cast<float>(timeout));
+            },
+        });
+    }
+
+    void EditorCommands::register_renderer(EditorLayer& editor) {
+        ConsoleCommands::register_command({
+            .name = "renderer.set",
+            .usage = "<forward|deferred|pathtracing|lite>",
+            .help = "Switch the renderer, like the Renderer panel does: the choice is saved when the editor closes",
+            .min_args = 1,
+            .max_args = 1,
+            .handler = [&editor](const ConsoleArgs& args) {
+                const auto type = EnumUtils::from_string<RendererSettings::RendererType>(args.positional.front());
+                if (!type)
+                    return ConsoleResult::error("renderer.set: unknown renderer \"" + args.positional.front() +
+                                                "\". Expected forward, deferred, pathtracing or lite");
+                const std::string name = StringUtils::to_lower(EnumUtils::to_string(*type));
+                if (!EditorLayer::is_renderer_supported(*type))
+                    return ConsoleResult::error("renderer.set: this device doesn't support the " + name + " renderer");
+
+                // The old value is part of the output, so a script can put it back.
+                const std::string previous =
+                    StringUtils::to_lower(EnumUtils::to_string(Settings::get().renderer.renderer_type));
+                if (name != previous)
+                    editor.set_renderer_type(*type);
+                return ConsoleResult::success("Renderer: " + name + " (was " + previous + ")");
+            },
+        });
+    }
+
+    void EditorCommands::register_quit(EditorLayer& editor) {
+        ConsoleCommands::register_command({
+            .name = "editor.quit",
+            .usage = "[--discard]",
+            .help = "Close the editor. Refuses if there are unsaved changes, unless --discard is given",
+            .flags = {"discard"},
+            .handler = [&editor](const ConsoleArgs& args) {
+                if (!args.has("discard")) {
+                    if (editor.has_scene_changed())
+                        return ConsoleResult::error("editor.quit: the current scene has unsaved changes. Save it, or pass "
+                                                    "--discard to lose them");
+                    if (editor.has_project() && Settings::project_dirty())
+                        return ConsoleResult::error("editor.quit: the project settings have unsaved changes. Save them, or "
+                                                    "pass --discard to lose them");
+                }
+                Application::quit();
+                return ConsoleResult::success("Closing the editor");
             },
         });
     }

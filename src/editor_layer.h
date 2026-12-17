@@ -21,6 +21,8 @@
 
 
 namespace Honey {
+    struct SceneLoadReport;
+
     class EditorLayer : public Layer {
 
     public:
@@ -73,9 +75,13 @@ namespace Honey {
         void capture_viewport();      // submits `capture` and shows the result as a toast
         void open_captures_folder();
 
+        static bool is_renderer_supported(RendererSettings::RendererType type);   // on this device
+        void set_renderer_type(RendererSettings::RendererType type);
+
         void new_scene();
         void open_scene();
-        void open_scene(const std::filesystem::path& path);
+        void open_scene(const std::filesystem::path& path);   // load_scene() + toast and issue popup
+        SceneLoadReport load_scene(const std::filesystem::path& path);   // replaces the scene; keeps it if the report is fatal
         void save_scene_as(std::filesystem::path path = "");
         void save_current_scene();
         bool has_scene_changed();

@@ -1189,63 +1189,68 @@ namespace Honey {
     }
 
     void EditorLayer::open_scene(const std::filesystem::path& path) {
-        if (m_scene_state != SceneState::edit)
-            on_scene_stop();
-
         if (path.extension() != ".hns") {
             HN_CORE_WARN("File {0} is not a Honey Scene file!", path.string());
             return;
         }
 
-        Ref<Scene> new_scene = CreateRef<Scene>();
-        SceneSerializer serializer(new_scene);
-        const bool loaded = serializer.deserialize(path);
-        const SceneLoadReport& report = serializer.get_load_report();
+        const SceneLoadReport report = load_scene(path);
         const std::string file_name = path.filename().string();
-
-        if (!loaded) {
-            // Keep the current scene open; the failed load never touches editor state.
+        if (report.fatal) {
             m_notification_center.push_toast(UI::ToastType::Error, "Couldn't open scene", file_name, 6.0f);
             m_notification_center.open_report("scene_load_report", "Scene load failed: " + file_name, report.to_lines());
-            return;
+        } else if (report.has_issues()) {
+            m_notification_center.push_toast(UI::ToastType::Warning, "Scene loaded with issues",
+                                             file_name + ": " + std::to_string(report.issues.size()) + " issue(s)", 6.0f);
+            m_notification_center.open_report("scene_load_report", "Scene loaded with issues: " + file_name, report.to_lines());
+        } else {
+            m_notification_center.push_toast(UI::ToastType::Success, "Scene Opened", "Loaded " + file_name);
         }
+    }
 
-        {
-            m_scene_filepath = path;
-            m_scene_hierarchy_panel.set_selected_entity({});
-            m_editor_scene = new_scene;
-            m_editor_scene->on_viewport_resize((std::uint32_t)m_viewport_size.x, (std::uint32_t)m_viewport_size.y);
+    SceneLoadReport EditorLayer::load_scene(const std::filesystem::path& path) {
+        if (m_scene_state != SceneState::edit)
+            on_scene_stop();
 
-            m_active_scene = m_editor_scene;
-            m_scene_hierarchy_panel.set_context(m_active_scene);
-            if (report.has_issues()) {
-                m_notification_center.push_toast(UI::ToastType::Warning, "Scene loaded with issues",
-                                                 file_name + ": " + std::to_string(report.issues.size()) + " issue(s)", 6.0f);
-                m_notification_center.open_report("scene_load_report", "Scene loaded with issues: " + file_name, report.to_lines());
-            } else {
-                m_notification_center.push_toast(UI::ToastType::Success, "Scene Opened", "Loaded " + file_name);
-            }
+        Ref<Scene> new_scene = CreateRef<Scene>();
+        SceneSerializer serializer(new_scene);
+        if (!serializer.deserialize(path))
+            return serializer.get_load_report(); // the failed load never touches editor state
 
-            // Restore editor camera if the scene had editor meta
-            const EditorSceneMeta& meta = serializer.get_loaded_editor_meta();
-            if (meta.has_camera) {
-                // Reconstruct orbit state from yaw/pitch/fov/clip
-                m_editor_camera.set_yaw(meta.camera_yaw);
-                m_editor_camera.set_pitch(meta.camera_pitch);
-                m_editor_camera.set_fov(meta.camera_fov);
-                m_editor_camera.set_near_clip(meta.camera_near);
-                m_editor_camera.set_far_clip(meta.camera_far);
-            }
+        m_scene_filepath = path;
+        m_scene_hierarchy_panel.set_selected_entity({});
+        m_editor_scene = new_scene;
+        m_editor_scene->clear_dirty(); // creating its entities marked it
+        m_editor_scene->on_viewport_resize((std::uint32_t)m_viewport_size.x, (std::uint32_t)m_viewport_size.y);
+
+        m_active_scene = m_editor_scene;
+        m_scene_hierarchy_panel.set_context(m_active_scene);
+
+        // Restore editor camera if the scene had editor meta
+        const EditorSceneMeta& meta = serializer.get_loaded_editor_meta();
+        if (meta.has_camera) {
+            // Reconstruct orbit state from yaw/pitch/fov/clip
+            m_editor_camera.set_yaw(meta.camera_yaw);
+            m_editor_camera.set_pitch(meta.camera_pitch);
+            m_editor_camera.set_fov(meta.camera_fov);
+            m_editor_camera.set_near_clip(meta.camera_near);
+            m_editor_camera.set_far_clip(meta.camera_far);
         }
+        return serializer.get_load_report();
+    }
 
+    bool EditorLayer::is_renderer_supported(RendererSettings::RendererType type) {
+        // Lite runs anywhere; everything else needs the full tier (and RT for the path tracer).
+        if (type == RendererSettings::RendererType::lite)
+            return true;
+        const VulkanBackend& backend = Application::get().get_vulkan_backend();
+        return backend.supports_full_renderer() &&
+               (type != RendererSettings::RendererType::pathtracing || backend.is_rt_supported());
+    }
 
-
-        //m_active_scene = CreateRef<Scene>();
-        //m_active_scene->on_viewport_resize((std::uint32_t)m_viewport_size.x, (std::uint32_t)m_viewport_size.y);
-        //m_scene_hierarchy_panel.set_context(m_active_scene);
-//
-        //SceneSerializer serializer(m_active_scene);
-        //serializer.deserialize(path);
+    void EditorLayer::set_renderer_type(RendererSettings::RendererType type) {
+        Settings::get().renderer.renderer_type = type;
+        m_scene_viewport_renderer.mark_frame_graph_dirty();
     }
 
     void EditorLayer::save_scene_as(std::filesystem::path path) {
@@ -1294,7 +1299,7 @@ namespace Honey {
     // Note to self, editor scene is null in some cases so the copy doesnt work, test from fresh scene on boot, ctrlN scene, and saved scene to confirm
 
     bool EditorLayer::has_scene_changed() {
-       return m_editor_scene->get_change_version() != 0;
+       return m_editor_scene->is_dirty();
     }
 
     void EditorLayer::on_scene_play() {
