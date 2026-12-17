@@ -269,7 +269,7 @@ namespace Honey {
     void EditorLayer::draw_welcome_window() {
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-        ImGui::SetNextWindowSizeConstraints(ImVec2(420.0f, 0.0f), ImVec2(640.0f, 520.0f));
+        ImGui::SetNextWindowSizeConstraints(ImVec2(UI::em(23.5f), 0.0f), UI::em(35.5f, 29.0f));
         const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse |
                                        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize |
                                        ImGuiWindowFlags_NoSavedSettings;
@@ -280,10 +280,10 @@ namespace Honey {
 
         ImGui::TextUnformatted("Open a project to start editing.");
         ImGui::Spacing();
-        if (ImGui::Button("Open Project...", ImVec2(160.0f, 0.0f)))
+        if (ImGui::Button("Open Project...", ImVec2(UI::metric(UI::Metric::button_width_wide), 0.0f)))
             open_project_dialog();
         ImGui::SameLine();
-        if (ImGui::Button("New Project...", ImVec2(160.0f, 0.0f)))
+        if (ImGui::Button("New Project...", ImVec2(UI::metric(UI::Metric::button_width_wide), 0.0f)))
             m_new_project_open = true;
 
         const auto& recent = EditorPrefs::recent_projects();
@@ -337,9 +337,9 @@ namespace Honey {
         if (!ImGui::BeginPopupModal("New Project", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
             return;
 
-        ImGui::SetNextItemWidth(420.0f);
+        ImGui::SetNextItemWidth(UI::metric(UI::Metric::field_width));
         ImGui::InputText("Name", m_new_project_name, sizeof(m_new_project_name));
-        ImGui::SetNextItemWidth(420.0f - ImGui::GetFrameHeight() * 2.0f);
+        ImGui::SetNextItemWidth(UI::metric(UI::Metric::field_width) - ImGui::GetFrameHeight() * 2.0f);
         ImGui::InputText("##Location", m_new_project_location, sizeof(m_new_project_location), ImGuiInputTextFlags_ReadOnly);
         ImGui::SameLine();
         if (ImGui::Button("Browse...")) {
@@ -360,7 +360,7 @@ namespace Honey {
 
         ImGui::Spacing();
         ImGui::BeginDisabled(!name_ok || m_new_project_location[0] == '\0');
-        if (ImGui::Button("Create", ImVec2(120.0f, 0.0f))) {
+        if (ImGui::Button("Create", ImVec2(UI::metric(UI::Metric::button_width), 0.0f))) {
             std::string error;
             auto file = ProjectTemplate::create(m_new_project_location, m_new_project_name, error);
             if (file) {
@@ -372,7 +372,7 @@ namespace Honey {
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(120.0f, 0.0f)))
+        if (ImGui::Button("Cancel", ImVec2(UI::metric(UI::Metric::button_width), 0.0f)))
             ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }

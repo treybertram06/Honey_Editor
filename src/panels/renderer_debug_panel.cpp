@@ -14,6 +14,7 @@
 #include "platform/vulkan/vk_context.h"
 #include "platform/vulkan/vk_backend.h"
 #include "platform/vulkan/vk_descriptor_heap.h"
+#include "Honey/ui/ui_metrics.h"
 
 
 namespace Honey {
@@ -129,7 +130,7 @@ namespace Honey {
             ImGui::Text("Entries this frame: %zu", entries.size());
             if (ImGui::BeginTable("DescriptorHeapDump", 5,
                                    ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
-                                   ImVec2(0, 300))) {
+                                   ImVec2(0.0f, UI::em(16.5f)))) {
                 ImGui::TableSetupColumn("Offset");
                 ImGui::TableSetupColumn("Size");
                 ImGui::TableSetupColumn("Type");

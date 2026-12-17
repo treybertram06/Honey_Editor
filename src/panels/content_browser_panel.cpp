@@ -11,6 +11,7 @@
 #include <filesystem>
 
 #include "../../Honey/engine/src/Honey/ui/imgui_utils.h"
+#include "Honey/ui/ui_metrics.h"
 
 namespace Honey {
 
@@ -137,7 +138,7 @@ namespace Honey {
             }
 
             ImGui::SameLine();
-            ImGui::Dummy(ImVec2(8.0f, 0.0f));
+            ImGui::Dummy(ImVec2(UI::dp(8.0f), 0.0f));
 
             // View mode toggle
             ImGui::SameLine();
@@ -162,7 +163,7 @@ namespace Honey {
         ImGui::TextUnformatted("Search:");
         ImGui::SameLine();
 
-        ImGui::SetNextItemWidth(200.0f);
+        ImGui::SetNextItemWidth(UI::em(11.0f));
         if (ImGui::InputText("##ContentSearch", m_search_filter, sizeof(m_search_filter),
                              ImGuiInputTextFlags_EnterReturnsTrue)) {
             // filtering happens in the loop
@@ -174,8 +175,8 @@ namespace Honey {
 
         ImGui::Separator();
 
-        static float padding = 16.0f;
-        static float thumbnail_size = 80.0f;
+        const float padding = UI::em(0.9f);
+        const float thumbnail_size = UI::metric(UI::Metric::icon_large);
         float cell_size = thumbnail_size + padding;
 
         ImGui::BeginChild("##content_browser_results", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar);
@@ -483,7 +484,7 @@ namespace Honey {
                            "This can't be undone. Scenes and prefabs that reference it will break.");
         ImGui::Spacing();
 
-        if (ImGui::Button("Delete", ImVec2(120.0f, 0.0f))) {
+        if (ImGui::Button("Delete", ImVec2(UI::metric(UI::Metric::button_width), 0.0f))) {
             std::string error;
             if (const std::string why = why_cant_modify(editor, m_delete_path, true); !why.empty())
                 editor.m_notification_center.push_toast(UI::ToastType::Warning, "Can't delete", why);
@@ -498,7 +499,7 @@ namespace Honey {
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(120.0f, 0.0f))) {
+        if (ImGui::Button("Cancel", ImVec2(UI::metric(UI::Metric::button_width), 0.0f))) {
             m_delete_path.clear();
             ImGui::CloseCurrentPopup();
         }

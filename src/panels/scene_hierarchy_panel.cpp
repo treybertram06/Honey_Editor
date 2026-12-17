@@ -16,6 +16,7 @@
 #include "Honey/renderer/texture.h"
 #include "Honey/scene/scene_serializer.h"
 #include "Honey/scene/script_registry.h"
+#include "Honey/ui/ui_metrics.h"
 //#include "Honey/scripting/mono_script_engine.h"
 
 
@@ -313,7 +314,7 @@ namespace Honey {
         }
     }
 
-    static bool draw_vec3_control(const std::string& label, glm::vec3& values, float reset_value = 0.0f, float column_width = 100.0f) {
+    static bool draw_vec3_control(const std::string& label, glm::vec3& values, float reset_value = 0.0f, float column_width = 0.0f) {
         ImGuiIO& io = ImGui::GetIO();
         auto extra_bold_font = io.Fonts->Fonts[1];
 
@@ -322,15 +323,17 @@ namespace Honey {
         ImGui::PushID(label.c_str());
 
         ImGui::Columns(2);
-        ImGui::SetColumnWidth(0, column_width);
+        ImGui::SetColumnWidth(0, column_width > 0.0f ? column_width : UI::metric(UI::Metric::label_column));
         ImGui::Text("%s", label.c_str());
         ImGui::NextColumn();
 
-        ImGui::PushMultiItemsWidths(3, ImGui::CalcItemWidth());
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{ 0, 0 });
-
         float line_height = ImGui::GetFontSize() + GImGui->Style.FramePadding.y * 2.0f;
-        ImVec2 button_size = { line_height + 3.0f, line_height };
+        ImVec2 button_size = { line_height + UI::dp(3.0f), line_height };
+
+        // The three drags share what's left of the column after the axis buttons, so the row never runs past
+        // the panel edge. Spacing is zeroed first so PushMultiItemsWidths doesn't reserve gaps we don't draw.
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{ 0, 0 });
+        ImGui::PushMultiItemsWidths(3, std::max(3.0f, ImGui::GetContentRegionAvail().x - button_size.x * 3.0f));
 
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{ 0.8f, 0.1f, 0.1f, 0.7f });
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4{ 0.9f, 0.2f, 0.2f, 0.7f });
@@ -384,15 +387,16 @@ namespace Honey {
         bool changed = false;
 
         auto& component = entity.get_component<T>();
-        ImVec2 contentRegionAvailable = ImGui::GetContentRegionAvail();
+        // Right edge of the content area, so the settings button can sit flush against it (not half past it).
+        const float content_right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
 
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{ 4, 4 });
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, UI::dp(ImVec2{ 4, 4 }));
         float line_height = ImGui::GetFontSize() + GImGui->Style.FramePadding.y * 2.0f;
         ImGui::Separator();
         bool open = ImGui::TreeNodeEx((void*)typeid(T).hash_code(), flags, "%s", label.c_str());
         ImGui::PopStyleVar();
 
-        ImGui::SameLine(contentRegionAvailable.x - line_height * 0.5f);
+        ImGui::SameLine(content_right - line_height);
         if (ImGui::Button("+", ImVec2(line_height, line_height)))
             ImGui::OpenPopup("Component Settings");
 
@@ -425,6 +429,10 @@ void SceneHierarchyPanel::draw_components(Entity entity) {
             char buffer[256];
             memset(buffer, 0, sizeof(buffer));
             strcpy(buffer, tag.c_str());
+            // Name field takes whatever the Add Component button leaves, so the row fits at any panel width.
+            const ImGuiStyle& style = ImGui::GetStyle();
+            const float add_button_w = ImGui::CalcTextSize("Add Component").x + style.FramePadding.x * 2.0f;
+            ImGui::SetNextItemWidth(std::max(1.0f, ImGui::GetContentRegionAvail().x - add_button_w - style.ItemSpacing.x));
             if (ImGui::InputText("##Tag", buffer, sizeof(buffer))) {
                 tag = std::string(buffer);
                 scene_changed = true;
@@ -721,7 +729,7 @@ void SceneHierarchyPanel::draw_components(Entity entity) {
 
             changed |= ImGui::ColorEdit4("Color", glm::value_ptr(component.color));
 
-            ImGui::Button("Texture", ImVec2(100, 20));
+            ImGui::Button("Texture", ImVec2(UI::em(5.5f), 0.0f));
             if (ImGui::BeginDragDropTarget()) {
                 if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
                     if (payload->IsDelivery() && payload->Data && payload->DataSize > 0) {
@@ -780,7 +788,7 @@ void SceneHierarchyPanel::draw_components(Entity entity) {
 
             changed |= ImGui::ColorEdit4("Color", glm::value_ptr(component.color));
 
-            ImGui::Button("Mesh", ImVec2(100, 20));
+            ImGui::Button("Mesh", ImVec2(UI::em(5.5f), 0.0f));
             if (ImGui::BeginDragDropTarget()) {
                 if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
                     if (payload->IsDelivery() && payload->Data && payload->DataSize > 0) {
@@ -815,7 +823,7 @@ void SceneHierarchyPanel::draw_components(Entity entity) {
 
             changed |= ImGui::ColorEdit4("Color", glm::value_ptr(component.color));
 
-            ImGui::Button("Texture", ImVec2(100, 20));
+            ImGui::Button("Texture", ImVec2(UI::em(5.5f), 0.0f));
             if (ImGui::BeginDragDropTarget()) {
                 if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
                     if (payload->IsDelivery() && payload->Data && payload->DataSize > 0) {
@@ -841,7 +849,7 @@ void SceneHierarchyPanel::draw_components(Entity entity) {
 
             changed |= ImGui::ColorEdit4("Color", glm::value_ptr(component.color));
 
-            ImGui::Button("Texture", ImVec2(100, 20));
+            ImGui::Button("Texture", ImVec2(UI::em(5.5f), 0.0f));
             if (ImGui::BeginDragDropTarget()) {
                 if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
                     if (payload->IsDelivery() && payload->Data && payload->DataSize > 0) {
@@ -876,7 +884,7 @@ void SceneHierarchyPanel::draw_components(Entity entity) {
             changed |= ImGui::DragFloat("Line Spacing", &component.line_spacing, 0.01f, 0.1f, 10.0f);
 
             std::string font_label = component.font_path.empty() ? "None" : component.font_path.filename().string();
-            ImGui::Button(font_label.c_str(), ImVec2(200, 20));
+            ImGui::Button(font_label.c_str(), ImVec2(UI::em(11.0f), 0.0f));
             if (ImGui::BeginDragDropTarget()) {
                 if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
                     if (payload->IsDelivery() && payload->Data && payload->DataSize > 0) {
@@ -898,7 +906,7 @@ void SceneHierarchyPanel::draw_components(Entity entity) {
             changed |= ImGui::ColorEdit4("Tint", glm::value_ptr(component.color));
 
             std::string icon_label = component.icon_path.empty() ? "None" : component.icon_path.filename().string();
-            ImGui::Button(icon_label.c_str(), ImVec2(200, 20));
+            ImGui::Button(icon_label.c_str(), ImVec2(UI::em(11.0f), 0.0f));
             if (ImGui::BeginDragDropTarget()) {
                 if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
                     if (payload->IsDelivery() && payload->Data && payload->DataSize > 0) {
@@ -920,7 +928,7 @@ void SceneHierarchyPanel::draw_components(Entity entity) {
             std::string display_name = component.script_name.empty() ? "None" : component.script_name;
             ImGui::Text("Script: %s", display_name.c_str());
 
-            ImGui::Button("Drop Script Here", ImVec2(200, 20));
+            ImGui::Button("Drop Script Here", ImVec2(UI::em(11.0f), 0.0f));
             if (ImGui::BeginDragDropTarget()) {
                 if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
                     if (payload->IsDelivery() && payload->Data && payload->DataSize > 0) {
@@ -962,7 +970,7 @@ void SceneHierarchyPanel::draw_components(Entity entity) {
             std::string display_name = component.script_name.empty() ? "None" : component.script_name;
             ImGui::Text("Script: %s", display_name.c_str());
 
-            ImGui::Button("Drop Script Here", ImVec2(200, 20));
+            ImGui::Button("Drop Script Here", ImVec2(UI::em(11.0f), 0.0f));
             if (ImGui::BeginDragDropTarget()) {
                 if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
                     const char* path_str = (const char*)payload->Data;
@@ -1198,7 +1206,7 @@ void SceneHierarchyPanel::draw_components(Entity entity) {
 
             ImGui::Text("Clip:");
             ImGui::SameLine();
-            ImGui::Button(label.c_str(), ImVec2(200, 0));
+            ImGui::Button(label.c_str(), ImVec2(UI::em(11.0f), 0.0f));
 
             if (ImGui::BeginDragDropTarget()) {
                 if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
@@ -1251,7 +1259,7 @@ void SceneHierarchyPanel::draw_components(Entity entity) {
 
         scene_changed |= draw_component<SkyboxComponent>("Skybox", entity, [](auto& component) -> bool {
             bool changed = false;
-            ImGui::Button("HDRI Texture", ImVec2(100, 20));
+            ImGui::Button("HDRI Texture", ImVec2(UI::em(5.5f), 0.0f));
             if (ImGui::BeginDragDropTarget()) {
                 if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
                     if (payload->IsDelivery() && payload->Data && payload->DataSize > 0) {
